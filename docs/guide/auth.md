@@ -82,6 +82,17 @@ await acc.viewer.notifications()  # состояние уведомлений
 await acc.viewer.chosen_card()  # карта для выплат
 ```
 
+## Чужой профиль
+
+Публичный профиль любого пользователя доступен без токена:
+
+```python
+seller = await acc.viewer.get_user(username="seller")
+print(seller.rating, seller.testimonial_counter, seller.is_online)
+```
+
+Ищется и по идентификатору: `get_user(user_id="...")`.
+
 ## Имя пользователя
 
 ```python
@@ -89,13 +100,34 @@ if not await acc.viewer.is_username_taken("newnick"):
     await acc.viewer.register_username("newnick")
 ```
 
+Сменить имя уже зарегистрированному аккаунту:
+
+```python
+await acc.viewer.update_profile(username="newnick")
+```
+
 ## Аватар
 
-Файл сначала загружается в хранилище, потом привязывается к профилю:
+Проще всего отдать файл — он уйдёт вместе с мутацией:
+
+```python
+from PlayerokAPI.transport import Upload
+
+await acc.viewer.update_profile(avatar=Upload.from_path("avatar.png"))
+await acc.viewer.update_profile(remove_avatar=True)
+```
+
+Либо загрузить файл в хранилище и привязать по идентификатору:
 
 ```python
 file_id = await acc.files.upload_path("avatar.png")
 await acc.viewer.set_avatar(file_id)
+```
+
+## Лимиты аккаунта
+
+```python
+max_items, max_deals = await acc.viewer.counter_limits()
 ```
 
 ## Двухфакторная аутентификация

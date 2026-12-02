@@ -7,7 +7,16 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
-from ..types import Chat, ChatMessage, Deal, Item, Transaction, UserBalance
+from ..types import (
+    Chat,
+    ChatMessage,
+    Deal,
+    FragmentDeposit,
+    Item,
+    SteamDeposit,
+    Transaction,
+    UserBalance,
+)
 
 __all__ = [
     "BalanceUpdatedEvent",
@@ -15,8 +24,10 @@ __all__ = [
     "DealEvent",
     "Event",
     "EventType",
+    "FragmentDepositEvent",
     "ItemEvent",
     "MessageEvent",
+    "SteamDepositEvent",
     "TransactionEvent",
 ]
 
@@ -35,6 +46,8 @@ class EventType(str, Enum):
     ITEM_REMOVED = "ITEM_REMOVED"
     NEW_TRANSACTION = "NEW_TRANSACTION"
     BALANCE_UPDATED = "BALANCE_UPDATED"
+    STEAM_DEPOSIT_UPDATED = "STEAM_DEPOSIT_UPDATED"
+    FRAGMENT_DEPOSIT_UPDATED = "FRAGMENT_DEPOSIT_UPDATED"
 
     def __str__(self) -> str:
         return self.value
@@ -89,3 +102,17 @@ class TransactionEvent(Event):
 @dataclass
 class BalanceUpdatedEvent(Event):
     balance: UserBalance | None = None
+
+
+@dataclass
+class SteamDepositEvent(Event):
+    """Пополнение Steam сменило статус."""
+
+    deposit: SteamDeposit | None = None
+
+
+@dataclass
+class FragmentDepositEvent(Event):
+    """Покупка звёзд Telegram сменила статус."""
+
+    deposit: FragmentDeposit | None = None

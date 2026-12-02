@@ -19,12 +19,18 @@ __all__ = [
     "ChatStatus",
     "ChatType",
     "FeeMultiplier",
+    "FragmentProductType",
     "FundsProtectionCodeType",
+    "GameCategoryAutoConfirmTime",
+    "GameCategoryDataFieldInputType",
     "GameCategoryDataFieldType",
+    "GameCategoryInstructionType",
     "GameType",
     "ItemBoosterType",
+    "ItemDataRevealPage",
     "ItemDealDirection",
     "ItemDealStatus",
+    "ItemDealWarningStatus",
     "ItemPriority",
     "ItemSellerType",
     "ItemStatus",
@@ -33,7 +39,10 @@ __all__ = [
     "NotificationProviderId",
     "PaymentCurrency",
     "PaymentGateway",
+    "PurchaseStatus",
+    "PurchaseType",
     "SortDirection",
+    "SteamDepositStatus",
     "TestimonialStatus",
     "TransactionDirection",
     "TransactionForm",
@@ -42,6 +51,7 @@ __all__ = [
     "TransactionProvider",
     "TransactionStatus",
     "TransactionType",
+    "UserIdentityProvider",
     "UserRole",
 ]
 
@@ -160,6 +170,18 @@ class ItemDealStatus(OpenEnum):
     FAILED = "FAILED"
 
 
+class ItemDealWarningStatus(OpenEnum):
+    """На каком этапе сделки показывать предупреждение категории."""
+
+    PENDING = "PENDING"
+    PAID = "PAID"
+    SENT = "SENT"
+    CONFIRMED = "CONFIRMED"
+    ROLLED_BACK = "ROLLED_BACK"
+    FAILED = "FAILED"
+    HAS_PROBLEM = "HAS_PROBLEM"
+
+
 class ItemDealDirection(OpenEnum):
     IN = "IN"
     """Покупка: деньги уходят со счёта."""
@@ -199,6 +221,7 @@ class TransactionOperation(OpenEnum):
     DEPOSIT = "DEPOSIT"
     WITHDRAW = "WITHDRAW"
     REFUND = "REFUND"
+    EXTERNAL_PAYMENT = "EXTERNAL_PAYMENT"
     REFERRAL_BONUS = "REFERRAL_BONUS"
     FRAGMENT_DEPOSIT = "FRAGMENT_DEPOSIT"
     STEAM_DEPOSIT = "STEAM_DEPOSIT"
@@ -234,7 +257,6 @@ class TransactionProvider(OpenEnum):
     ENOT = "ENOT"
     UNITPAY = "UNITPAY"
     PAYMART = "PAYMART"
-    RURUPAY = "RURUPAY"
     PROMO_CODE = "PROMO_CODE"
     PENDING_INCOME = "PENDING_INCOME"
     TESTPAY = "TESTPAY"
@@ -273,6 +295,20 @@ class PaymentGateway(OpenEnum):
     QIWI = "QIWI"
     TOME = "TOME"
     TESTPAY = "TESTPAY"
+    B2PAY = "B2PAY"
+    CARDLINK = "CARDLINK"
+    CYPIX = "CYPIX"
+    EVYPAY = "EVYPAY"
+    GETPAY = "GETPAY"
+    ITPAY = "ITPAY"
+    MIVION = "MIVION"
+    ONE_PAYMENT = "ONE_PAYMENT"
+    OVERPAY = "OVERPAY"
+    PAYIN_PAYOUT = "PAYIN_PAYOUT"
+    PAYMART = "PAYMART"
+    PAYMENTLNK = "PAYMENTLNK"
+    Q_PAYMENTS = "Q_PAYMENTS"
+    RURUPAY = "RURUPAY"
 
 
 class BankCardType(OpenEnum):
@@ -365,7 +401,70 @@ class GameType(OpenEnum):
 
 class GameCategoryDataFieldType(OpenEnum):
     ITEM_DATA = "ITEM_DATA"
+    """Данные самого товара: логин, пароль, ключ."""
+
     OBTAINING_DATA = "OBTAINING_DATA"
+    """Данные покупателя для передачи товара: ник, почта."""
+
+
+class GameCategoryDataFieldInputType(OpenEnum):
+    INPUT = "INPUT"
+    TEXTAREA = "TEXTAREA"
+
+
+class GameCategoryInstructionType(OpenEnum):
+    FOR_BUYER = "FOR_BUYER"
+    FOR_SELLER = "FOR_SELLER"
+
+
+class GameCategoryAutoConfirmTime(OpenEnum):
+    """Через сколько сделка подтверждается сама."""
+
+    TWO_DAYS = "TWO_DAYS"
+    SEVEN_DAYS = "SEVEN_DAYS"
+    FIFTEEN_DAYS = "FIFTEEN_DAYS"
+    THIRTY_DAYS = "THIRTY_DAYS"
+
+
+class ItemDataRevealPage(OpenEnum):
+    """Откуда запрошен показ скрытых данных — сервер пишет это в журнал."""
+
+    ITEM = "ITEM"
+    DEAL = "DEAL"
+    DEAL_CHAT = "DEAL_CHAT"
+
+
+class PurchaseType(OpenEnum):
+    """Что лежит в едином списке покупок."""
+
+    ITEM_DEAL = "ITEM_DEAL"
+    STEAM_DEPOSIT = "STEAM_DEPOSIT"
+    FRAGMENT_DEPOSIT = "FRAGMENT_DEPOSIT"
+
+
+class PurchaseStatus(OpenEnum):
+    ACTIVE = "ACTIVE"
+    COMPLETED = "COMPLETED"
+
+
+class SteamDepositStatus(OpenEnum):
+    PROCESSING = "PROCESSING"
+    CONFIRMED = "CONFIRMED"
+    FAILED = "FAILED"
+
+
+class FragmentProductType(OpenEnum):
+    STARS = "STARS"
+    PREMIUM = "PREMIUM"
+
+
+class UserIdentityProvider(OpenEnum):
+    EMAIL = "EMAIL"
+    PHONE = "PHONE"
+    GOOGLE = "GOOGLE"
+    TELEGRAM = "TELEGRAM"
+    VKONTAKTE = "VKONTAKTE"
+    FACEBOOK = "FACEBOOK"
 
 
 class SortDirection(OpenEnum):

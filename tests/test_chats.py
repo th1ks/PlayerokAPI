@@ -183,3 +183,43 @@ async def test_none_variables_are_dropped() -> None:
         )
 
     assert json.loads(route.calls.last.request.content)["variables"] == {"a": "задано"}
+
+
+# --- закладки, системный чат, ответ на сообщение --------------------------
+
+
+@respx.mock
+async def test_toggle_bookmark_and_system_chat() -> None:
+    route = respx.post(GRAPHQL_URL)
+    route.side_effect = [
+        httpx.Response(
+            200, json={"data": {"toggleChatBookmark": {"id": "ch1", "bookmarked": True}}}
+        ),
+        httpx.Response(200, json={"data": {"systemChat": {"id": "sys", "type": "NOTIFICATIONS"}}}),
+        httpx.Response(200, json={"data": {"systemChat": None}}),
+    ]
+    async with Account(token="tok") as account:
+        assert (await account.chats.toggle_bookmark("ch1")).bookmarked is True
+        system = await account.chats.system_chat()
+        assert system is not None and system.id == "sys"
+        assert await account.chats.system_chat() is None
+
+    assert json.loads(route.calls[0].request.content)["variables"] == {"chatId": "ch1"}
+
+
+@respx.mock
+async def test_send_reply_passes_reply_to_id() -> None:
+    route = respx.post(GRAPHQL_URL).mock(
+        return_value=httpx.Response(
+            200, json={"data": {"createChatMessage": {"id": "m2", "replyToId": "m1"}}}
+        )
+    )
+    async with Account(token="tok") as account:
+        message = await account.chats.send("ch1", "ответ", reply_to="m1")
+        assert message.reply_to_id == "m1"
+
+    assert json.loads(route.calls.last.request.content)["variables"]["input"] == {
+        "chatId": "ch1",
+        "text": "ответ",
+        "replyToId": "m1",
+    }

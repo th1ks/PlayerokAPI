@@ -15,7 +15,7 @@ from ..enums import (
 )
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport
-from ..types import BankCard, PaymentMethod, PaymentProvider
+from ..types import BankCard, PaymentMethod, PaymentProvider, SbpBank
 from . import fields
 
 __all__ = ["PaymentsMethods"]
@@ -47,6 +47,7 @@ query VerifiedCards($filter: CardFilter, $pagination: Pagination) {{
     }}
 }}
 """
+_SBP_BANKS = "query SbpBankMembers { sbpBankMembers { id name icon } }"
 _CREATE_URL = """
 mutation CreatePaymentURL($input: CreateDepositTransactionInput!) {
     createPaymentURL(input: $input)
@@ -107,6 +108,11 @@ class PaymentsMethods:
             auth=True,
         )
         return [PaymentMethod.from_dict(item) for item in _items(data, "transactionPaymentMethods")]
+
+    async def sbp_banks(self) -> list[SbpBank]:
+        """Банки СБП — идентификатор уходит в `sbp_bank_member_id` платежа."""
+        data = await self._graphql.execute(_SBP_BANKS, operation_name="SbpBankMembers")
+        return [SbpBank.from_dict(item) for item in _items(data, "sbpBankMembers")]
 
     async def create_payment_url(
         self,
