@@ -7,7 +7,13 @@ from typing import Any
 
 from ..common.endpoints import Service
 from ..common.utils import drop_none, to_int
-from ..enums import GameCategoryDataFieldType, ItemDataRevealPage, ItemPriority, ItemStatus
+from ..enums import (
+    GameCategoryDataFieldType,
+    ItemDataRevealPage,
+    ItemDealStatus,
+    ItemPriority,
+    ItemStatus,
+)
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport, RestTransport, Upload
 from ..types import (
@@ -15,6 +21,7 @@ from ..types import (
     ItemDataRevealInfo,
     ItemPriorityStatus,
     ItemProfile,
+    ItemSale,
     Page,
     RevealedItemData,
 )
@@ -463,6 +470,45 @@ class ItemsMethods:
         """Кто и когда смотрел скрытые данные товара."""
         return await reveal_events(
             self._graphql, {"itemId": item_id, "section": str(section)}, first, after
+        )
+
+    async def testimonial_stat(self, item_id: str) -> tuple[int, float | None]:
+        """Число отзывов и средняя оценка товара — то, что видно в карточке."""
+        payload = await self._rest.get(
+            Service.PUBLIC, "/item/{id}/testimonial-stat", path_params={"id": item_id}
+        )
+        if not isinstance(payload, dict):
+            raise PlayerokError("Неожиданный ответ статистики отзывов")
+        rating = payload.get("ratingValue")
+        return to_int(payload.get("reviewCount"), 0) or 0, (
+            float(rating) if isinstance(rating, (int, float)) else None
+        )
+
+    async def sales(
+        self,
+        item_id: str,
+        status: ItemDealStatus | str,
+        *,
+        limit: int = 20,
+        cursor: str | None = None,
+    ) -> Page[ItemSale]:
+        """Продажи своего товара с нужным статусом — список со страницы товара."""
+        if limit < 1:
+            raise ValueError("limit должен быть положительным")
+        payload = await self._rest.get(
+            Service.BFF,
+            "/item/{id}/deals",
+            path_params={"id": item_id},
+            params={"status": str(status), "limit": limit, "cursor": cursor},
+            auth=True,
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            raise PlayerokError("Неожиданный ответ списка продаж")
+        next_cursor = payload.get("nextCursor")
+        return Page(
+            items=[ItemSale.from_dict(sale) for sale in payload["items"] if isinstance(sale, dict)],
+            end_cursor=next_cursor,
+            has_next_page=bool(next_cursor),
         )
 
     async def discontinue(self, item_id: str) -> None:

@@ -70,7 +70,7 @@ class Account:
         self.files = FilesMethods(self.rest)
         self.pl_tokens = PlTokensMethods(self.rest)
         self.fragment = FragmentMethods(self.rest)
-        self.steam = SteamMethods(self.rest)
+        self.steam = SteamMethods(self.rest, self.graphql)
         self.lottery = LotteryMethods(self.rest)
         self.misc = MiscMethods(self.rest, self.graphql)
         self.payments = PaymentsMethods(self.graphql)

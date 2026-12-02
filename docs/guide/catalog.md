@@ -93,6 +93,22 @@ item.data_fields  # поля данных товара
 Искать можно и по идентификатору: `await acc.items.get(item_id="...")`.
 Количество без самой выборки — `await acc.items.count(filter)`.
 
+Число отзывов и средняя оценка, как в карточке товара:
+
+```python
+reviews, rating = await acc.items.testimonial_stat(item.id)
+```
+
+## Продажи товара
+
+Продавцу доступен список сделок по своему товару с нужным статусом:
+
+```python
+page = await acc.items.sales(item.id, "CONFIRMED", limit=20)
+for sale in page:
+    print(sale.buyer.username, sale.price, sale.paid_at)
+```
+
 ## Скрытые данные
 
 Логины, пароли и ключи площадка прячет за кнопкой «Показать» и ведёт журнал

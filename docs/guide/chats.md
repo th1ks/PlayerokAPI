@@ -19,7 +19,8 @@ await acc.chats.search(filter={"bookmarked": True})
 Только число, без самой выборки:
 
 ```python
-unread = await acc.chats.count({"unread": True})
+unread = await acc.viewer.unread_chats_count()  # как счётчик в шапке сайта
+await acc.chats.count({"type": "PM"})  # любой фильтр ChatFilter
 ```
 
 ## Закладки и системный чат

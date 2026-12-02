@@ -43,6 +43,7 @@ REST-first гибрид. Где у площадки есть REST — идём �
 | REST      | `https://bff.playerok.com/rest-api/public` | BFF, `Authorization: Bearer <token>`                 |
 | REST      | `https://sapi.playerok.com`                | авторизация, `/auth/v1/...`                          |
 | REST      | `https://api.playerok.com`                 | клиентский каталог, `/v1/catalog/items/top`, `/v1/catalog/items/official` |
+| REST      | `https://steam.playerok.com/rest-api`      | сервис Steam, `/steam/deposit-limits`                 |
 | GraphQL   | `https://playerok.com/graphql`             | товары, чаты, сделки, отзывы, транзакции             |
 | WS        | `wss://ws.playerok.com/graphql`            | подписки, подпротокол `graphql-transport-ws`         |
 

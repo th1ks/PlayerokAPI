@@ -55,12 +55,16 @@ class Service(str, Enum):
     CATALOG = "catalog"
     """Клиентский сервис каталога: /v1/catalog/items/top и /official."""
 
+    STEAM = "steam"
+    """Сервис пополнения Steam: лимиты суммы."""
+
 
 BASE_URLS: dict[Service, str] = {
     Service.PUBLIC: f"{WEB_ORIGIN}/rest-api/public",
     Service.BFF: "https://bff.playerok.com/rest-api/public",
     Service.AUTH: "https://sapi.playerok.com",
     Service.CATALOG: "https://api.playerok.com",
+    Service.STEAM: "https://steam.playerok.com/rest-api",
 }
 
 #: Кому токен нужен в заголовке Authorization, а не только в cookie.

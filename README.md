@@ -105,8 +105,8 @@ async for event in acc.polling(interval=5.0).events():
 | `acc.notifications` | каналы уведомлений, привязка Telegram-бота |
 | `acc.files` | загрузка файлов в хранилище |
 | `acc.pl_tokens` | баланс, история, кэшбэк, промокоды |
-| `acc.fragment` | покупка Telegram Stars |
-| `acc.steam` | пополнение кошелька Steam |
+| `acc.fragment` | покупка Telegram Stars и Premium |
+| `acc.steam` | пополнение кошелька Steam, лимиты, история |
 | `acc.lottery` | розыгрыши и билеты |
 | `acc.misc` | гео, баннеры, feature-флаги, код защиты средств, статистика площадки |
 

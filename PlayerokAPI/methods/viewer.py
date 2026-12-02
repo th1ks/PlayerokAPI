@@ -121,6 +121,13 @@ class ViewerMethods:
             to_int(limits.get("maxDealsCount"), 0) or 0,
         )
 
+    async def unread_chats_count(self) -> int:
+        """Сколько чатов с непрочитанными сообщениями."""
+        payload = await self._rest.get(Service.BFF, "/viewer/chats/unread-count", auth=True)
+        if not isinstance(payload, dict):
+            raise PlayerokError("Неожиданный ответ счётчика непрочитанных")
+        return to_int(payload.get("count"), 0) or 0
+
     async def is_username_taken(self, username: str) -> bool:
         payload = await self._rest.get(
             Service.PUBLIC,

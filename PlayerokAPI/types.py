@@ -71,6 +71,7 @@ __all__ = [
     "ItemDataRevealInfo",
     "ItemPriorityStatus",
     "ItemProfile",
+    "ItemSale",
     "LimitRange",
     "MessageTemplate",
     "NotificationChannel",
@@ -1013,6 +1014,42 @@ class Testimonial:
             deal=DealProfile.from_dict(deal) if isinstance(deal, dict) else None,
             created_at=parse_datetime(data.get("createdAt")),
             updated_at=parse_datetime(data.get("updatedAt")),
+            raw=data,
+        )
+
+
+@dataclass
+class ItemSale:
+    """Продажа конкретного товара — строка списка «Продажи» на странице товара."""
+
+    id: str
+    status: ItemDealStatus | None = None
+    item_name: str | None = None
+    price: float = 0.0
+    raw_price: float = 0.0
+    attachment_url: str | None = None
+    buyer: UserProfile | None = None
+    testimonial: Testimonial | None = None
+    paid_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ItemSale:
+        item = data.get("item")
+        item = item if isinstance(item, dict) else {}
+        buyer, testimonial = data.get("buyer"), data.get("testimonial")
+        return cls(
+            id=data.get("id", ""),
+            status=_enum(ItemDealStatus, data.get("status")),
+            item_name=item.get("name"),
+            price=to_float(item.get("price"), 0.0) or 0.0,
+            raw_price=to_float(item.get("rawPrice"), 0.0) or 0.0,
+            attachment_url=item.get("attachmentUrl"),
+            buyer=UserProfile.from_dict(buyer) if isinstance(buyer, dict) else None,
+            testimonial=Testimonial.from_dict(testimonial)
+            if isinstance(testimonial, dict)
+            else None,
+            paid_at=parse_datetime(data.get("paidAt")),
             raw=data,
         )
 
