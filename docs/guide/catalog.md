@@ -12,6 +12,33 @@ for category in await acc.games.categories(game_id=game.id):
     print(category.slug, category.name, category.items_counter)
 ```
 
+### Что требует категория
+
+У категории могут быть способы получения товара с разной комиссией,
+поля данных, инструкции и условия, которые нужно принять перед сделкой.
+Всё это нужно продавцу при создании товара и покупателю при оплате,
+поэтому доступно только с токеном.
+
+```python
+from PlayerokAPI import GameCategoryDataFieldType
+
+for obtaining in await acc.games.obtaining_types(category.id):
+    print(obtaining.name, obtaining.fee_multiplier)
+
+for field in await acc.games.data_fields(category.id):
+    print(field.label, field.type, "обязательно" if field.required else "")
+
+for instruction in await acc.games.instructions(category.id):
+    print(instruction.type, instruction.text)
+
+for agreement in await acc.games.agreements(category_id=category.id):
+    await acc.games.accept_agreement(agreement.id)
+```
+
+Поля бывают двух видов: `ITEM_DATA` заполняет продавец — это логин, пароль,
+ключ; `OBTAINING_DATA` заполняет покупатель — ник или почта, куда передать
+товар. У поля есть `validation` с ограничениями на длину и формат.
+
 ## Поиск товаров
 
 Публичный поиск работает и без токена:
@@ -64,6 +91,30 @@ item.data_fields  # поля данных товара
 ```
 
 Искать можно и по идентификатору: `await acc.items.get(item_id="...")`.
+Количество без самой выборки — `await acc.items.count(filter)`.
+
+## Скрытые данные
+
+Логины, пароли и ключи площадка прячет за кнопкой «Показать» и ведёт журнал
+просмотров. В товаре об этом говорит `data_mask`:
+
+```python
+item = await acc.items.get(item_id=item_id)
+
+if item.has_hidden_data and item.data_mask.can_reveal:
+    revealed = await acc.items.reveal_data(item.id)
+    for field in revealed.data_fields:
+        print(field.label, field.value)
+```
+
+Каждый вызов `reveal_data` попадает в журнал — кто и когда смотрел:
+
+```python
+print(item.data_reveal_info.count, item.data_reveal_info.last_viewed_by)
+
+for view in await acc.items.reveal_events(item.id):
+    print(view.last_viewed_by, view.last_viewed_at)
+```
 
 ## Создание и публикация
 
@@ -81,6 +132,22 @@ item = await acc.items.create(
 )
 
 await acc.items.publish(item.id)
+```
+
+Если категория требует поля данных, значения передаются по идентификаторам
+полей из `games.data_fields`, а способ получения — через `obtaining_type_id`:
+
+```python
+item = await acc.items.create(
+    game_category_id=category.id,
+    obtaining_type_id=obtaining.id,
+    name="Аккаунт",
+    description="Описание",
+    price=1500,
+    data_fields={login_field.id: "user42", password_field.id: "secret"},
+)
+
+await acc.items.validate_data(item.id)  # все обязательные поля заполнены
 ```
 
 Публикация на обычных условиях **бесплатна** — без аргументов берётся
@@ -131,7 +198,16 @@ await acc.items.discontinue(item.id)  # снять с продажи
 await acc.items.republish(item.id)  # вернуть
 ```
 
-Обе ручки REST-овые и ничего не возвращают.
+Обе ручки REST-овые и ничего не возвращают. Можно ли снять и вернуть
+конкретный товар, говорят `item.pause_available` и `item.republish_available`.
+
+## Удаление
+
+```python
+await acc.items.remove(item.id)
+```
+
+В отличие от снятия с продажи, удалённый товар обратно не вернуть.
 
 ## Продвижение
 

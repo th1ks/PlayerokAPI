@@ -2,16 +2,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..common.endpoints import Service
-from ..common.utils import drop_none
-from ..enums import MessageTemplateType
+from ..common.utils import drop_none, to_int
+from ..enums import (
+    GameCategoryDataFieldType,
+    ItemDataRevealPage,
+    MessageTemplateType,
+    PurchaseStatus,
+    PurchaseType,
+)
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport, RestTransport
-from ..types import Deal, MessageTemplate, Page, Transaction
+from ..types import (
+    Deal,
+    ItemDataRevealInfo,
+    MessageTemplate,
+    Page,
+    Purchase,
+    RevealedItemData,
+    Transaction,
+)
 from . import fields
+from .items import data_field_inputs, reveal, reveal_events
 
 __all__ = ["DealsMethods"]
 
@@ -44,6 +59,39 @@ mutation ReportDealProblem($input: ReportDealProblemInput!) {{
 _UPDATE = f"""
 mutation UpdateDeal($input: UpdateItemDealInput!) {{
     updateDeal(input: $input) {{ {_FIELDS} }}
+}}
+"""
+_RESOLVE_PROBLEM = f"""
+mutation ResolveDealProblem($input: ResolveDealProblemInput!) {{
+    resolveDealProblem(input: $input) {{ {_FIELDS} }}
+}}
+"""
+_COUNT = "query CountDeals($filter: ItemDealFilter!) { countDeals(filter: $filter) }"
+# Единый список покупок: сделки, пополнения Steam и покупки звёзд вместе.
+# У трёх узлов union разные типы `status`, поэтому у пополнений они под алиасами.
+_STEAM_NODE = fields.STEAM_DEPOSIT.replace(
+    "id status statusDescription",
+    "id steamStatus: status steamStatusDescription: statusDescription",
+)
+_FRAGMENT_NODE = fields.FRAGMENT_DEPOSIT.replace(
+    "id status statusDescription",
+    "id fragmentStatus: status fragmentStatusDescription: statusDescription",
+)
+_PURCHASES = f"""
+query DealsWithDeposits($pagination: Pagination, $filter: UnifiedPurchaseFilter!, $sort: Sort) {{
+    dealsWithDeposits(pagination: $pagination, filter: $filter, sort: $sort) {{
+        edges {{
+            createdAt purchaseType
+            node {{
+                __typename
+                ... on ItemDeal {{ {_FIELDS} }}
+                ... on SteamDeposit {{ {_STEAM_NODE} }}
+                ... on FragmentDeposit {{ {_FRAGMENT_NODE} }}
+            }}
+        }}
+        pageInfo {{ {_PAGE_INFO} }}
+        totalCount
+    }}
 }}
 """
 
@@ -81,6 +129,65 @@ class DealsMethods:
         data = await self._graphql.execute(_GET, {"id": deal_id}, operation_name="Deal", auth=True)
         return Deal.from_dict(_object(data, "deal"))
 
+    async def count(self, filter: Mapping[str, Any] | None = None) -> int:
+        """Сколько сделок подходит под `ItemDealFilter`."""
+        data = await self._graphql.execute(
+            _COUNT, {"filter": dict(filter or {})}, operation_name="CountDeals", auth=True
+        )
+        return to_int(data.get("countDeals"), 0) or 0
+
+    async def purchases(
+        self,
+        *,
+        status: PurchaseStatus | str | None = None,
+        types: Sequence[PurchaseType | str] | None = None,
+        filter: Mapping[str, Any] | None = None,
+        sort: Mapping[str, Any] | None = None,
+        first: int = 20,
+        after: str | None = None,
+    ) -> Page[Purchase]:
+        """Единый список покупок — как раздел «Покупки» на сайте.
+
+        Сюда попадают и сделки по товарам, и пополнения Steam, и покупки
+        звёзд Telegram. `types` сужает до нужных видов, `status` —
+        до активных или завершённых.
+        """
+        if first < 1:
+            raise ValueError("first должен быть положительным")
+        filters = dict(filter or {})
+        filters.update(
+            drop_none(
+                {
+                    "status": str(status) if status is not None else None,
+                    "types": [str(kind) for kind in types] if types else None,
+                }
+            )
+        )
+        data = await self._graphql.execute(
+            _PURCHASES,
+            {
+                "filter": filters,
+                "sort": dict(sort) if sort else None,
+                "pagination": drop_none({"first": first, "after": after}),
+            },
+            operation_name="DealsWithDeposits",
+            auth=True,
+        )
+        connection = _object(data, "dealsWithDeposits")
+        info = connection.get("pageInfo") or {}
+        return Page(
+            items=[
+                Purchase.from_dict(edge)
+                for edge in (connection.get("edges") or [])
+                if isinstance(edge, dict)
+            ],
+            total_count=to_int(connection.get("totalCount"), 0) or 0,
+            has_next_page=bool(info.get("hasNextPage")),
+            has_previous_page=bool(info.get("hasPreviousPage")),
+            start_cursor=info.get("startCursor"),
+            end_cursor=info.get("endCursor"),
+        )
+
     async def create(
         self,
         item_id: str,
@@ -88,9 +195,14 @@ class DealsMethods:
         *,
         comment_from_buyer: str | None = None,
         confirmation_code: str | None = None,
+        obtaining_fields: Mapping[str, str] | None = None,
         extra: Mapping[str, Any] | None = None,
     ) -> Transaction:
-        """Купить товар через REST. Запрос отправляется один раз без автоповтора."""
+        """Купить товар через REST. Запрос отправляется один раз без автоповтора.
+
+        `obtaining_fields` — данные для передачи товара по идентификаторам
+        полей категории (`games.data_fields` с типом `OBTAINING_DATA`).
+        """
         if not item_id or not transaction_provider_id:
             raise ValueError("Нужны item_id и transaction_provider_id")
         body = dict(extra or {})
@@ -101,6 +213,7 @@ class DealsMethods:
                     "transactionProviderId": transaction_provider_id,
                     "commentFromBuyer": comment_from_buyer,
                     "confirmationCode": confirmation_code,
+                    "obtainingFields": data_field_inputs(obtaining_fields),
                 }
             )
         )
@@ -156,6 +269,55 @@ class DealsMethods:
             auth=True,
         )
         return Deal.from_dict(_object(data, "reportDealProblem"))
+
+    async def resolve_problem(
+        self, deal_id: str, *, report_problem_enabled: bool | None = None
+    ) -> Deal:
+        """Снять отметку о проблеме по сделке."""
+        data = await self._graphql.execute(
+            _RESOLVE_PROBLEM,
+            {
+                "input": drop_none(
+                    {"dealId": deal_id, "reportProblemEnabled": report_problem_enabled}
+                )
+            },
+            operation_name="ResolveDealProblem",
+            auth=True,
+        )
+        return Deal.from_dict(_object(data, "resolveDealProblem"))
+
+    async def reveal_data(
+        self,
+        deal_id: str,
+        *,
+        section: GameCategoryDataFieldType | str = GameCategoryDataFieldType.OBTAINING_DATA,
+        from_chat: bool = False,
+    ) -> RevealedItemData:
+        """Показать скрытые данные сделки.
+
+        По умолчанию — данные покупателя для передачи товара; за данными
+        самого товара идите с `section=ITEM_DATA`. Каждый вызов попадает
+        в журнал просмотров; `from_chat` лишь отмечает, что показ был
+        из чата, а не со страницы сделки.
+        """
+        page = ItemDataRevealPage.DEAL_CHAT if from_chat else ItemDataRevealPage.DEAL
+        return await reveal(
+            self._graphql,
+            {"dealId": deal_id, "page": page.value, "section": str(section)},
+        )
+
+    async def reveal_events(
+        self,
+        deal_id: str,
+        *,
+        section: GameCategoryDataFieldType | str = GameCategoryDataFieldType.OBTAINING_DATA,
+        first: int = 20,
+        after: str | None = None,
+    ) -> Page[ItemDataRevealInfo]:
+        """Кто и когда смотрел скрытые данные сделки."""
+        return await reveal_events(
+            self._graphql, {"dealId": deal_id, "section": str(section)}, first, after
+        )
 
     async def update(self, deal_id: str, changes: Mapping[str, Any]) -> Deal:
         """Изменить сделку; ключи changes соответствуют `UpdateItemDealInput`."""

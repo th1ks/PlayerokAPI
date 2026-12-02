@@ -283,3 +283,36 @@ async def test_listener_reports_startup(acc: Account, caplog) -> None:  # type: 
 
     assert "chatMessageCreated" in caplog.text
     assert "1 подписку" in caplog.text
+
+
+# --- пополнения Steam и Fragment -------------------------------------------
+
+
+async def test_deposit_subscriptions_build_typed_events(acc: Account) -> None:
+    acc.ws = FakeWebSocket(  # type: ignore[assignment]
+        {
+            "steamDepositStatus": [
+                {"steamDepositStatus": {"id": "s1", "status": "CONFIRMED", "steamLogin": "gaben"}}
+            ],
+            "fragmentDepositStatus": [
+                {"fragmentDepositStatus": {"id": "f1", "status": 2, "starsAmount": 50}}
+            ],
+        }
+    )
+    listener = Listener(
+        acc,
+        events=[EventType.STEAM_DEPOSIT_UPDATED, EventType.FRAGMENT_DEPOSIT_UPDATED],
+        resolve_url=False,
+    )
+    seen: dict[EventType, Any] = {}
+    async for event in listener.events():
+        seen[event.type] = event
+        if len(seen) == 2:
+            break
+
+    steam = seen[EventType.STEAM_DEPOSIT_UPDATED]
+    assert steam.deposit.steam_login == "gaben" and steam.deposit.status == "CONFIRMED"
+    fragment = seen[EventType.FRAGMENT_DEPOSIT_UPDATED]
+    assert fragment.deposit.stars_amount == 50
+    # У этих подписок нет обязательного фильтра — переменные не уходят вовсе.
+    assert all(variables == {} for _, variables in acc.ws.calls)  # type: ignore[attr-defined]

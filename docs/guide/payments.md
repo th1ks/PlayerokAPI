@@ -35,6 +35,14 @@ print(url)
 Платит пользователь уже в браузере. Результат придёт событием
 {attr}`~PlayerokAPI.EventType.NEW_TRANSACTION`.
 
+Для СБП можно заранее выбрать банк — список публичный:
+
+```python
+banks = await acc.payments.sbp_banks()
+sber = next(bank for bank in banks if "Сбер" in (bank.name or ""))
+url = await acc.payments.create_payment_url(1000, "SBP", sbp_bank_member_id=sber.id)
+```
+
 ## Карты
 
 ```python
@@ -84,6 +92,18 @@ await acc.fragment.buy("durov", 50)
 await acc.steam.check_payment_possibility("steam_login")
 await acc.steam.currency_rate("KZT", "RUB")
 await acc.steam.create_deposit("SBP", 500, account="steam_login")
+```
+
+Смена статуса пополнения приходит событием
+{attr}`~PlayerokAPI.EventType.STEAM_DEPOSIT_UPDATED`, покупки звёзд —
+{attr}`~PlayerokAPI.EventType.FRAGMENT_DEPOSIT_UPDATED`. Все покупки
+вместе со сделками отдаёт `acc.deals.purchases()`.
+
+## О площадке
+
+```python
+await acc.misc.public_stats()  # пользователи, товары, сделки, отзывы
+await acc.misc.maintenance_warning()  # текст плашки о техработах или None
 ```
 
 ## Защита средств

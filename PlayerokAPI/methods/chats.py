@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import uuid4
 
-from ..common.utils import drop_none
+from ..common.utils import drop_none, to_int
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport, Upload
 from ..types import Chat, ChatMessage, File, Page
@@ -56,6 +56,13 @@ mutation UploadChatImage($input: UploadTemporaryAttachmentInput!, $file: Upload!
     }
 }
 """
+_SYSTEM_CHAT = f"query SystemChat {{ systemChat {{ {_CHAT_FIELDS} }} }}"
+_COUNT = "query CountChats($filter: ChatFilter) { countChats(filter: $filter) }"
+_TOGGLE_BOOKMARK = f"""
+mutation ToggleChatBookmark($chatId: UUID!) {{
+    toggleChatBookmark(chatId: $chatId) {{ {_CHAT_FIELDS} }}
+}}
+"""
 
 
 class ChatsMethods:
@@ -87,6 +94,26 @@ class ChatsMethods:
         """Получить чат по идентификатору."""
         data = await self._graphql.execute(_GET, {"id": chat_id}, operation_name="Chat", auth=True)
         return Chat.from_dict(_object(data, "chat"))
+
+    async def system_chat(self) -> Chat | None:
+        """Чат с уведомлениями площадки, если он уже заведён."""
+        data = await self._graphql.execute(_SYSTEM_CHAT, operation_name="SystemChat", auth=True)
+        chat = data.get("systemChat")
+        return Chat.from_dict(chat) if isinstance(chat, dict) else None
+
+    async def count(self, filter: Mapping[str, Any] | None = None) -> int:
+        """Сколько чатов подходит под `ChatFilter` — например, непрочитанных."""
+        data = await self._graphql.execute(
+            _COUNT, {"filter": dict(filter or {})}, operation_name="CountChats", auth=True
+        )
+        return to_int(data.get("countChats"), 0) or 0
+
+    async def toggle_bookmark(self, chat_id: str) -> Chat:
+        """Добавить чат в закладки или убрать из них."""
+        data = await self._graphql.execute(
+            _TOGGLE_BOOKMARK, {"chatId": chat_id}, operation_name="ToggleChatBookmark", auth=True
+        )
+        return Chat.from_dict(_object(data, "toggleChatBookmark"))
 
     async def messages(
         self,
@@ -149,14 +176,20 @@ class ChatsMethods:
         *,
         images: Sequence[Upload] = (),
         image_ids: Sequence[str] = (),
+        reply_to: str | None = None,
     ) -> ChatMessage:
-        """Отправить текст и картинки; новые картинки загружаются заранее."""
+        """Отправить текст и картинки; новые картинки загружаются заранее.
+
+        `reply_to` — идентификатор сообщения, на которое это ответ.
+        """
         if not text and not images and not image_ids:
             raise ValueError("Сообщение должно содержать текст или картинки")
         ids = list(image_ids)
         for image in images:
             ids.append((await self.upload_image(chat_id, image)).id)
-        body = drop_none({"chatId": chat_id, "text": text, "imagesIds": ids or None})
+        body = drop_none(
+            {"chatId": chat_id, "text": text, "imagesIds": ids or None, "replyToId": reply_to}
+        )
         data = await self._graphql.execute(
             _CREATE,
             {"input": body},

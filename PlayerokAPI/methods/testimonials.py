@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..common.utils import drop_none
+from ..common.utils import drop_none, to_int
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport
 from ..types import Page, Testimonial
@@ -23,6 +23,9 @@ query Testimonials($pagination: Pagination, $sort: Sort, $filter: TestimonialFil
         totalCount
     }}
 }}
+"""
+_COUNT = """
+query CountTestimonials($filter: TestimonialFilter) { countTestimonials(filter: $filter) }
 """
 _CREATE = f"""
 mutation CreateTestimonial($input: CreateTestimonialInput!) {{
@@ -66,6 +69,13 @@ class TestimonialsMethods:
             operation_name="Testimonials",
         )
         return Page.from_connection(_object(data, "testimonials"), Testimonial)
+
+    async def count(self, filter: Mapping[str, Any] | None = None) -> int:
+        """Сколько отзывов подходит под `TestimonialFilter`."""
+        data = await self._graphql.execute(
+            _COUNT, {"filter": dict(filter or {})}, operation_name="CountTestimonials"
+        )
+        return to_int(data.get("countTestimonials"), 0) or 0
 
     async def create(
         self,

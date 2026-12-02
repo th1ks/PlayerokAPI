@@ -6,17 +6,39 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..common.endpoints import Service
-from ..common.utils import drop_none
-from ..enums import ItemPriority, ItemStatus
+from ..common.utils import drop_none, to_int
+from ..enums import GameCategoryDataFieldType, ItemDataRevealPage, ItemPriority, ItemStatus
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport, RestTransport, Upload
-from ..types import Item, ItemPriorityStatus, ItemProfile, Page
+from ..types import (
+    Item,
+    ItemDataRevealInfo,
+    ItemPriorityStatus,
+    ItemProfile,
+    Page,
+    RevealedItemData,
+)
 from . import fields
 
 __all__ = ["ItemsMethods"]
 
 _PROFILE_FIELDS = fields.ITEM_PROFILE
-_ITEM_FIELDS = fields.ITEM
+# Товар целиком: общий набор плюс то, что сервер отдаёт только владельцу.
+_ITEM_FIELDS = f"""
+    {fields.ITEM}
+    comment editable keepInSale isAutomated sellerType feeMultiplier
+    viewsCounter dealsCounter priorityPosition sequence
+    createdAt updatedAt approvalDate deletedAt
+    attachmentLinks attributes
+    buyer {{ id username avatarURL }}
+    obtainingType {{ id name description feeMultiplier stockType sequence }}
+    dataFields {{ {fields.DATA_FIELD_VALUE} }}
+    dataRevealInfo {{ {fields.REVEAL_INFO} }}
+    ... on MyItem {{
+        statusDescription statusExpirationDate mayBePublished pauseAvailable
+        republishAvailable keepInSaleAvailable prevPrice priorityPrice
+    }}
+"""
 
 # priceForIncrease и feeMultiplier у части тарифов приходят пустыми и валятся
 # на non-null в схеме сервера, поэтому их не запрашиваем.
@@ -61,6 +83,41 @@ mutation PublishItem($input: PublishItemInput!) {{
 _PROMOTE = f"""
 mutation IncreaseItemPriorityStatus($input: PublishItemInput!) {{
     increaseItemPriorityStatus(input: $input) {{ {_ITEM_FIELDS} }}
+}}
+"""
+_REMOVE = f"""
+mutation RemoveItem($id: UUID!) {{ removeItem(id: $id) {{ {_ITEM_FIELDS} }} }}
+"""
+_COUNT = "query CountItems($filter: ItemFilter) { countItems(filter: $filter) }"
+_VALIDATE_DATA = """
+mutation ValidateItemData($input: ValidateItemDataInput!) { validateItemData(input: $input) }
+"""
+_HIDE_FEE_NOTICE = f"""
+mutation HideNotificationAboutFeeChange($itemId: UUID!) {{
+    hideNotificationAboutFeeChange(itemId: $itemId) {{ {_ITEM_FIELDS} }}
+}}
+"""
+_REVEAL = f"""
+mutation RevealItemData($input: RevealItemDataInput!) {{
+    revealItemData(input: $input) {{
+        comment commentFromBuyer obtaining
+        dataFields {{ {fields.DATA_FIELD_VALUE} }}
+        obtainingFields {{ {fields.DATA_FIELD_VALUE} }}
+        revealInfo {{ {fields.REVEAL_INFO} }}
+    }}
+}}
+"""
+_REVEAL_EVENTS = f"""
+query ItemDataRevealEvents(
+    $itemId: UUID, $dealId: UUID, $section: GameCategoryDataFieldType!, $pagination: Pagination
+) {{
+    itemDataRevealEvents(
+        itemId: $itemId, dealId: $dealId, section: $section, pagination: $pagination
+    ) {{
+        edges {{ node {{ id username createdAt }} }}
+        pageInfo {{ {fields.PAGE_INFO} }}
+        totalCount
+    }}
 }}
 """
 
@@ -203,18 +260,31 @@ class ItemsMethods:
         name: str,
         description: str,
         price: float,
+        obtaining_type_id: str | None = None,
+        data_fields: Mapping[str, str] | None = None,
+        keep_in_sale: bool | None = None,
         fields: Mapping[str, Any] | None = None,
         attachments: Sequence[Upload] = (),
     ) -> Item:
-        """Создать черновик; поля категории можно передать через fields."""
+        """Создать черновик.
+
+        `data_fields` — значения полей данных категории по их идентификаторам
+        (список полей отдаёт `games.data_fields`). Остальные ключи
+        `CreateItemInput` можно передать через `fields`.
+        """
         body = dict(fields or {})
         body.update(
-            {
-                "gameCategoryId": game_category_id,
-                "name": name,
-                "description": description,
-                "price": price,
-            }
+            drop_none(
+                {
+                    "gameCategoryId": game_category_id,
+                    "name": name,
+                    "description": description,
+                    "price": price,
+                    "obtainingTypeId": obtaining_type_id,
+                    "keepInSale": keep_in_sale,
+                    "dataFields": data_field_inputs(data_fields),
+                }
+            )
         )
         variables, uploads = _attachment_variables("attachments", attachments)
         variables["input"] = body
@@ -331,6 +401,70 @@ class ItemsMethods:
             options,
         )
 
+    async def remove(self, item_id: str) -> Item:
+        """Удалить товар. В отличие от `discontinue`, обратно не вернуть."""
+        data = await self._graphql.execute(
+            _REMOVE, {"id": item_id}, operation_name="RemoveItem", auth=True
+        )
+        return Item.from_dict(_object(data, "removeItem"))
+
+    async def count(self, filter: Mapping[str, Any] | None = None) -> int:
+        """Сколько товаров подходит под `ItemFilter`."""
+        data = await self._graphql.execute(
+            _COUNT, {"filter": dict(filter or {})}, operation_name="CountItems"
+        )
+        return to_int(data.get("countItems"), 0) or 0
+
+    async def validate_data(self, item_id: str, *, obtaining_type_id: str | None = None) -> bool:
+        """Проверить, что у товара заполнены все обязательные поля данных."""
+        data = await self._graphql.execute(
+            _VALIDATE_DATA,
+            {"input": drop_none({"itemId": item_id, "obtainingTypeId": obtaining_type_id})},
+            operation_name="ValidateItemData",
+            auth=True,
+        )
+        return bool(data.get("validateItemData"))
+
+    async def hide_fee_change_notification(self, item_id: str) -> Item:
+        """Отметить, что продавец увидел уведомление о смене комиссии."""
+        data = await self._graphql.execute(
+            _HIDE_FEE_NOTICE,
+            {"itemId": item_id},
+            operation_name="HideNotificationAboutFeeChange",
+            auth=True,
+        )
+        return Item.from_dict(_object(data, "hideNotificationAboutFeeChange"))
+
+    async def reveal_data(
+        self,
+        item_id: str,
+        *,
+        section: GameCategoryDataFieldType | str = GameCategoryDataFieldType.ITEM_DATA,
+    ) -> RevealedItemData:
+        """Показать скрытые данные товара.
+
+        Площадка прячет логины и ключи за кнопкой «Показать» и ведёт журнал
+        просмотров — каждый вызов в него попадает. Доступно, если
+        `item.data_mask.can_reveal`.
+        """
+        return await reveal(
+            self._graphql,
+            {"itemId": item_id, "page": ItemDataRevealPage.ITEM.value, "section": str(section)},
+        )
+
+    async def reveal_events(
+        self,
+        item_id: str,
+        *,
+        section: GameCategoryDataFieldType | str = GameCategoryDataFieldType.ITEM_DATA,
+        first: int = 20,
+        after: str | None = None,
+    ) -> Page[ItemDataRevealInfo]:
+        """Кто и когда смотрел скрытые данные товара."""
+        return await reveal_events(
+            self._graphql, {"itemId": item_id, "section": str(section)}, first, after
+        )
+
     async def discontinue(self, item_id: str) -> None:
         """Снять товар с продажи через клиентский REST."""
         await self._rest.post(
@@ -374,6 +508,43 @@ class ItemsMethods:
             auth=True,
         )
         return Item.from_dict(_object(data, result_key))
+
+
+async def reveal(graphql: GraphQLTransport, body: Mapping[str, Any]) -> RevealedItemData:
+    """Общий вызов `revealItemData` для товара и сделки."""
+    data = await graphql.execute(
+        _REVEAL, {"input": dict(body)}, operation_name="RevealItemData", auth=True
+    )
+    return RevealedItemData.from_dict(_object(data, "revealItemData"))
+
+
+async def reveal_events(
+    graphql: GraphQLTransport, variables: Mapping[str, Any], first: int, after: str | None
+) -> Page[ItemDataRevealInfo]:
+    """Журнал показов скрытых данных: одна запись — один просмотр."""
+    if first < 1:
+        raise ValueError("first должен быть положительным")
+    body = dict(variables)
+    body["pagination"] = drop_none({"first": first, "after": after})
+    data = await graphql.execute(
+        _REVEAL_EVENTS, body, operation_name="ItemDataRevealEvents", auth=True
+    )
+    return Page.from_connection(_object(data, "itemDataRevealEvents"), _RevealEvent)
+
+
+class _RevealEvent:
+    """Узел журнала — в модель `ItemDataRevealInfo` с одним просмотром."""
+
+    @staticmethod
+    def from_dict(data: dict[str, Any]) -> ItemDataRevealInfo:
+        return ItemDataRevealInfo.from_dict({"count": 1, "lastEvent": data})
+
+
+def data_field_inputs(values: Mapping[str, str] | None) -> list[dict[str, str]] | None:
+    """Словарь «идентификатор поля → значение» в `GameCategoryDataFieldInput`."""
+    if not values:
+        return None
+    return [{"fieldId": field_id, "value": str(value)} for field_id, value in values.items()]
 
 
 def _attachment_variables(

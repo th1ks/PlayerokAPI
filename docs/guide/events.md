@@ -89,6 +89,8 @@ async for event in acc.listener().events():
 | `ITEM_REMOVED` | {class}`~PlayerokAPI.ItemEvent` | `event.item` |
 | `NEW_TRANSACTION` | {class}`~PlayerokAPI.TransactionEvent` | `event.transaction` |
 | `BALANCE_UPDATED` | {class}`~PlayerokAPI.BalanceUpdatedEvent` | `event.balance` |
+| `STEAM_DEPOSIT_UPDATED` | {class}`~PlayerokAPI.SteamDepositEvent` | `event.deposit` |
+| `FRAGMENT_DEPOSIT_UPDATED` | {class}`~PlayerokAPI.FragmentDepositEvent` | `event.deposit` |
 
 У каждого события есть `type`, `received_at` и `raw` — исходная
 нагрузка от сервера.
