@@ -385,3 +385,28 @@ async def test_purchase_passes_confirmation_code(acc: Account) -> None:
     body = route.calls.last.request.content
     assert b'name="confirmationCode"' in body
     assert b"123456" in body
+
+
+# --- СБП и публичные сведения о площадке ------------------------------------
+
+
+@respx.mock
+async def test_sbp_banks(acc: Account) -> None:
+    respx.post(GRAPHQL_URL).mock(
+        return_value=gql({"sbpBankMembers": [{"id": "100000000111", "name": "Сбер", "icon": "u"}]})
+    )
+    banks = await acc.payments.sbp_banks()
+    assert banks[0].id == "100000000111" and banks[0].name == "Сбер"
+
+
+@respx.mock
+async def test_maintenance_warning_and_public_stats(acc: Account) -> None:
+    route = respx.post(GRAPHQL_URL)
+    route.side_effect = [
+        gql({"maintenanceWarning": {"enabled": True, "text": "Работы до 12:00"}}),
+        gql({"maintenanceWarning": {"enabled": False, "text": ""}}),
+        gql({"publicStats": {"id": "public-stats", "users": 10, "deals": 3}}),
+    ]
+    assert await acc.misc.maintenance_warning() == "Работы до 12:00"
+    assert await acc.misc.maintenance_warning() is None
+    assert (await acc.misc.public_stats())["deals"] == 3

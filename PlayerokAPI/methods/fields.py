@@ -8,11 +8,18 @@ from __future__ import annotations
 
 __all__ = [
     "CHAT",
+    "DATA_FIELD",
+    "DATA_FIELD_VALUE",
+    "DATA_MASK",
     "DEAL",
+    "DEAL_WARNING",
+    "FRAGMENT_DEPOSIT",
     "ITEM",
     "ITEM_PROFILE",
     "MESSAGE",
     "PAGE_INFO",
+    "REVEAL_INFO",
+    "STEAM_DEPOSIT",
     "TESTIMONIAL",
     "TRANSACTION",
     "USER",
@@ -22,9 +29,27 @@ PAGE_INFO = "startCursor endCursor hasNextPage hasPreviousPage"
 
 USER = "id username avatarURL role isOnline"
 
+#: Скрыты ли данные товара и можно ли их показать.
+DATA_MASK = "masked canReveal"
+
+#: Журнал показов скрытых данных.
+REVEAL_INFO = "count lastEvent { username createdAt }"
+
+#: Описание поля данных из категории.
+DATA_FIELD = """
+    id label type inputType required hidden copyable sequence
+    gameCategoryId obtainingTypeId
+    validationRules { minLength maxLength regExp }
+"""
+
+#: Поле данных вместе со значением — у товара и сделки.
+DATA_FIELD_VALUE = "id label type inputType required hidden copyable value"
+
+DEAL_WARNING = "id title text status gameCategoryId obtainingTypeId"
+
 MESSAGE = f"""
     id text createdAt deletedAt isRead isEdited isSuspicious
-    isBulkMessaging isAutoResponse event imageLinks plTokenAmount
+    isBulkMessaging isAutoResponse event imageLinks plTokenAmount replyToId
     file {{ id url }} images {{ id url }}
     user {{ {USER} }}
     eventByUser {{ id username }} eventToUser {{ id username }}
@@ -41,15 +66,19 @@ CHAT = f"""
     deals {{ id status direction hasProblem }}
 """
 
-DEAL = """
+DEAL = f"""
     id status prevStatus statusDescription direction hasProblem obtaining
     commentFromBuyer isAutomated createdAt completedAt statusExpirationDate
-    item { __typename id name price }
-    user { id username avatarURL }
-    completedBy { id username }
-    chat { id }
-    transaction { id value fee status operation providerId createdAt }
-    testimonial { id rating text status }
+    reportProblemEnabled
+    obtainingMask {{ {DATA_MASK} }}
+    gameCategoryWarnings {{ {DEAL_WARNING} }}
+    obtainingTypeWarnings {{ {DEAL_WARNING} }}
+    item {{ __typename id name price }}
+    user {{ id username avatarURL }}
+    completedBy {{ id username }}
+    chat {{ id }}
+    transaction {{ id value fee status operation providerId createdAt }}
+    testimonial {{ id rating text status }}
 """
 
 TRANSACTION = """
@@ -73,10 +102,24 @@ ITEM_PROFILE = """
     attachment { id url }
 """
 
-ITEM = """
+ITEM = f"""
     __typename id slug name description price rawPrice status priority
-    game { id slug name type }
-    category { id slug name }
-    user { id username avatarURL }
-    attachments { id url }
+    game {{ id slug name type }}
+    category {{ id slug name }}
+    user {{ id username avatarURL }}
+    attachments {{ id url }}
+    dataMask {{ {DATA_MASK} }}
+"""
+
+STEAM_DEPOSIT = """
+    id status statusDescription amount amountAfterFee amountInCurrency currency
+    steamLogin steamProvider providerId operation invoiceId promocode
+    plTokenAmount isNew paidAt finishedAt
+    user { id username }
+"""
+
+FRAGMENT_DEPOSIT = """
+    id status statusDescription productType telegramUsername starsAmount
+    premiumMonths rubAmount tonAmount plTokenAmount transactionId errorMessage
+    createdAt paidAt finishedAt
 """

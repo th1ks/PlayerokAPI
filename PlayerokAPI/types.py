@@ -21,40 +21,57 @@ from .enums import (
     ChatMessageEvent,
     ChatStatus,
     ChatType,
+    FragmentProductType,
+    GameCategoryDataFieldInputType,
+    GameCategoryDataFieldType,
+    GameCategoryInstructionType,
     GameType,
     ItemBoosterType,
     ItemDealDirection,
     ItemDealStatus,
+    ItemDealWarningStatus,
     ItemPriority,
     ItemSellerType,
     ItemStatus,
     ItemStockType,
     MessageTemplateType,
     NotificationProviderId,
+    PaymentCurrency,
+    PurchaseType,
+    SteamDepositStatus,
     TestimonialStatus,
     TransactionDirection,
     TransactionOperation,
     TransactionProvider,
     TransactionStatus,
     TransactionType,
+    UserIdentityProvider,
     UserRole,
 )
 
 __all__ = [
     "BankCard",
+    "CategoryAgreement",
+    "CategoryInstruction",
     "Chat",
     "ChatMessage",
     "ChatMessageButton",
+    "DataFieldValidation",
     "Deal",
     "DealProfile",
+    "DealWarning",
     "File",
+    "FragmentDeposit",
     "Game",
     "GameCategory",
     "GameProfile",
     "Item",
     "ItemDataField",
+    "ItemDataMask",
+    "ItemDataRevealInfo",
     "ItemPriorityStatus",
     "ItemProfile",
+    "ItemSale",
     "LimitRange",
     "MessageTemplate",
     "NotificationChannel",
@@ -62,10 +79,15 @@ __all__ = [
     "Page",
     "PaymentMethod",
     "PaymentProvider",
+    "Purchase",
+    "RevealedItemData",
+    "SbpBank",
+    "SteamDeposit",
     "Testimonial",
     "Transaction",
     "User",
     "UserBalance",
+    "UserIdentity",
     "UserProfile",
 ]
 
@@ -215,6 +237,29 @@ class UserBalance:
 
 
 @dataclass
+class UserIdentity:
+    """Привязанный способ входа: почта, телефон, соцсеть."""
+
+    id: str
+    provider: UserIdentityProvider | None = None
+    display_name: str | None = None
+    remote_id: str | None = None
+    deleted_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> UserIdentity:
+        return cls(
+            id=data.get("id", ""),
+            provider=_enum(UserIdentityProvider, data.get("provider")),
+            display_name=data.get("displayName"),
+            remote_id=str(data["remoteId"]) if data.get("remoteId") is not None else None,
+            deleted_at=parse_datetime(data.get("deletedAt")),
+            raw=data,
+        )
+
+
+@dataclass
 class User:
     """Полный профиль — то, что отдаёт `viewer` про своего владельца."""
 
@@ -224,11 +269,13 @@ class User:
     role: UserRole | None = None
     balance: UserBalance | None = None
     profile: UserProfile | None = None
+    identities: list[UserIdentity] = field(default_factory=list)
     is_blocked: bool = False
     is_verified: bool = False
     is_vip: bool = False
     has_frozen_balance: bool = False
     has_confirmed_phone_number: bool = False
+    has_enabled_notifications: bool = False
     is_funds_protection_active: bool = False
     can_publish_items: bool = False
     approved_seller: bool = False
@@ -258,11 +305,13 @@ class User:
             role=_enum(UserRole, data.get("role")),
             balance=UserBalance.from_dict(balance) if isinstance(balance, dict) else None,
             profile=UserProfile.from_dict(profile) if isinstance(profile, dict) else None,
+            identities=_list(UserIdentity, data.get("identities")),
             is_blocked=bool(data.get("isBlocked")),
             is_verified=bool(data.get("isVerified")),
             is_vip=bool(data.get("isVip")),
             has_frozen_balance=bool(data.get("hasFrozenBalance")),
             has_confirmed_phone_number=bool(data.get("hasConfirmedPhoneNumber")),
+            has_enabled_notifications=bool(data.get("hasEnabledNotifications")),
             is_funds_protection_active=bool(data.get("isFundsProtectionActive")),
             can_publish_items=bool(data.get("canPublishItems")),
             approved_seller=bool(data.get("approvedSeller")),
@@ -376,6 +425,79 @@ class ObtainingType:
 
 
 @dataclass
+class CategoryAgreement:
+    """Условие категории, которое пользователь подтверждает перед сделкой."""
+
+    id: str
+    description: str | None = None
+    icon_type: str | None = None
+    sequence: int | None = None
+    game_category_id: str | None = None
+    obtaining_type_id: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CategoryAgreement:
+        return cls(
+            id=data.get("id", ""),
+            description=data.get("description"),
+            icon_type=data.get("iconType"),
+            sequence=to_int(data.get("sequence")),
+            game_category_id=data.get("gameCategoryId"),
+            obtaining_type_id=data.get("gameCategoryObtainingTypeId"),
+            raw=data,
+        )
+
+
+@dataclass
+class CategoryInstruction:
+    """Инструкция категории для покупателя или продавца."""
+
+    id: str
+    text: str | None = None
+    type: GameCategoryInstructionType | None = None
+    game_category_id: str | None = None
+    obtaining_type_id: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CategoryInstruction:
+        return cls(
+            id=data.get("id", ""),
+            text=data.get("text"),
+            type=_enum(GameCategoryInstructionType, data.get("type")),
+            game_category_id=data.get("gameCategoryId"),
+            obtaining_type_id=data.get("obtainingTypeId"),
+            raw=data,
+        )
+
+
+@dataclass
+class DealWarning:
+    """Предупреждение категории, показываемое на определённом этапе сделки."""
+
+    id: str
+    title: str | None = None
+    text: str | None = None
+    status: ItemDealWarningStatus | None = None
+    game_category_id: str | None = None
+    obtaining_type_id: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DealWarning:
+        return cls(
+            id=data.get("id", ""),
+            title=data.get("title"),
+            text=data.get("text"),
+            status=_enum(ItemDealWarningStatus, data.get("status")),
+            game_category_id=data.get("gameCategoryId"),
+            obtaining_type_id=data.get("obtainingTypeId"),
+            raw=data,
+        )
+
+
+@dataclass
 class GameCategory:
     id: str
     slug: str | None = None
@@ -418,30 +540,123 @@ class GameCategory:
 
 
 @dataclass
+class DataFieldValidation:
+    """Ограничения на значение поля данных."""
+
+    min_length: int | None = None
+    max_length: int | None = None
+    reg_exp: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DataFieldValidation:
+        return cls(
+            min_length=to_int(data.get("minLength")),
+            max_length=to_int(data.get("maxLength")),
+            reg_exp=data.get("regExp"),
+        )
+
+
+@dataclass
 class ItemDataField:
-    """Поле данных товара или способа получения."""
+    """Поле данных товара или способа получения.
+
+    Описание поля приходит из категории (`games.data_fields`), значение —
+    из товара или сделки. `hidden` означает, что значение скрыто и его
+    нужно запрашивать отдельно через `reveal_data`.
+    """
 
     id: str
     label: str | None = None
     value: str | None = None
-    type: str | None = None
-    input_type: str | None = None
+    type: GameCategoryDataFieldType | None = None
+    input_type: GameCategoryDataFieldInputType | None = None
     required: bool = False
     hidden: bool = False
     copyable: bool = False
+    sequence: int | None = None
+    game_category_id: str | None = None
+    obtaining_type_id: str | None = None
+    validation: DataFieldValidation | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ItemDataField:
+        rules = data.get("validationRules")
         return cls(
             id=data.get("id", ""),
             label=data.get("label"),
             value=data.get("value"),
-            type=data.get("type"),
-            input_type=data.get("inputType"),
+            type=_enum(GameCategoryDataFieldType, data.get("type")),
+            input_type=_enum(GameCategoryDataFieldInputType, data.get("inputType")),
             required=bool(data.get("required")),
             hidden=bool(data.get("hidden")),
             copyable=bool(data.get("copyable")),
+            sequence=to_int(data.get("sequence")),
+            game_category_id=data.get("gameCategoryId"),
+            obtaining_type_id=data.get("obtainingTypeId"),
+            validation=DataFieldValidation.from_dict(rules) if isinstance(rules, dict) else None,
+            raw=data,
+        )
+
+
+@dataclass
+class ItemDataMask:
+    """Скрыты ли данные и доступна ли кнопка «Показать»."""
+
+    masked: bool = False
+    can_reveal: bool = False
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ItemDataMask:
+        return cls(
+            masked=bool(data.get("masked")), can_reveal=bool(data.get("canReveal")), raw=data
+        )
+
+
+@dataclass
+class ItemDataRevealInfo:
+    """Журнал показов скрытых данных: сколько раз и кто смотрел последним."""
+
+    count: int = 0
+    last_viewed_by: str | None = None
+    last_viewed_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ItemDataRevealInfo:
+        last = data.get("lastEvent")
+        last = last if isinstance(last, dict) else {}
+        return cls(
+            count=to_int(data.get("count"), 0) or 0,
+            last_viewed_by=last.get("username"),
+            last_viewed_at=parse_datetime(last.get("createdAt")),
+            raw=data,
+        )
+
+
+@dataclass
+class RevealedItemData:
+    """Раскрытые данные товара или сделки — ответ `reveal_data`."""
+
+    data_fields: list[ItemDataField] = field(default_factory=list)
+    obtaining_fields: list[ItemDataField] = field(default_factory=list)
+    obtaining: str | None = None
+    comment: str | None = None
+    comment_from_buyer: str | None = None
+    reveal_info: ItemDataRevealInfo | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> RevealedItemData:
+        info = data.get("revealInfo")
+        return cls(
+            data_fields=_list(ItemDataField, data.get("dataFields")),
+            obtaining_fields=_list(ItemDataField, data.get("obtainingFields")),
+            obtaining=data.get("obtaining"),
+            comment=data.get("comment"),
+            comment_from_buyer=data.get("commentFromBuyer"),
+            reveal_info=ItemDataRevealInfo.from_dict(info) if isinstance(info, dict) else None,
             raw=data,
         )
 
@@ -515,15 +730,21 @@ class Item:
     attachment_links: list[str] = field(default_factory=list)
     attributes: dict[str, Any] = field(default_factory=dict)
     data_fields: list[ItemDataField] = field(default_factory=list)
+    data_mask: ItemDataMask | None = None
+    data_reveal_info: ItemDataRevealInfo | None = None
     obtaining_type: ObtainingType | None = None
     views_counter: int | None = None
     deals_counter: int | None = None
     priority_position: int | None = None
+    priority_price: int | None = None
+    prev_price: float | None = None
     sequence: int | None = None
     editable: bool = False
     keep_in_sale: bool = False
+    keep_in_sale_available: bool | None = None
     is_automated: bool = False
     may_be_published: bool | None = None
+    pause_available: bool | None = None
     republish_available: bool | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
@@ -540,11 +761,17 @@ class Item:
     def is_mine(self) -> bool:
         return str(self.raw.get("__typename", "")).startswith("My")
 
+    @property
+    def has_hidden_data(self) -> bool:
+        """Данные товара скрыты и их нужно запрашивать через `reveal_data`."""
+        return bool(self.data_mask and self.data_mask.masked)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Item:
         game, category = data.get("game"), data.get("category")
         user, buyer = data.get("user"), data.get("buyer")
         obtaining = data.get("obtainingType")
+        mask, reveal = data.get("dataMask"), data.get("dataRevealInfo")
         return cls(
             id=data.get("id", ""),
             slug=data.get("slug"),
@@ -566,17 +793,25 @@ class Item:
             attachment_links=list(data.get("attachmentLinks") or []),
             attributes=dict(data.get("attributes") or {}),
             data_fields=_list(ItemDataField, data.get("dataFields")),
+            data_mask=ItemDataMask.from_dict(mask) if isinstance(mask, dict) else None,
+            data_reveal_info=ItemDataRevealInfo.from_dict(reveal)
+            if isinstance(reveal, dict)
+            else None,
             obtaining_type=ObtainingType.from_dict(obtaining)
             if isinstance(obtaining, dict)
             else None,
             views_counter=to_int(data.get("viewsCounter")),
             deals_counter=to_int(data.get("dealsCounter")),
             priority_position=to_int(data.get("priorityPosition")),
+            priority_price=to_int(data.get("priorityPrice")),
+            prev_price=to_float(data.get("prevPrice")),
             sequence=to_int(data.get("sequence")),
             editable=bool(data.get("editable")),
             keep_in_sale=bool(data.get("keepInSale")),
+            keep_in_sale_available=data.get("keepInSaleAvailable"),
             is_automated=bool(data.get("isAutomated")),
             may_be_published=data.get("mayBePublished"),
+            pause_available=data.get("pauseAvailable"),
             republish_available=data.get("republishAvailable"),
             created_at=parse_datetime(data.get("createdAt")),
             updated_at=parse_datetime(data.get("updatedAt")),
@@ -675,6 +910,9 @@ class Deal:
     comment_from_buyer: str | None = None
     obtaining: str | None = None
     obtaining_fields: list[ItemDataField] = field(default_factory=list)
+    obtaining_mask: ItemDataMask | None = None
+    report_problem_enabled: bool | None = None
+    warnings: list[DealWarning] = field(default_factory=list)
     item: Item | None = None
     user: UserProfile | None = None
     completed_by: UserProfile | None = None
@@ -696,11 +934,21 @@ class Deal:
     def is_purchase(self) -> bool:
         return self.direction == ItemDealDirection.IN
 
+    @property
+    def has_hidden_data(self) -> bool:
+        """Данные для передачи скрыты и их нужно запрашивать через `reveal_data`."""
+        return bool(self.obtaining_mask and self.obtaining_mask.masked)
+
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Deal:
         item, user = data.get("item"), data.get("user")
         chat, completed_by = data.get("chat"), data.get("completedBy")
         transaction, testimonial = data.get("transaction"), data.get("testimonial")
+        mask = data.get("obtainingMask")
+        # Предупреждения категории и способа получения — один список для бота.
+        warnings = _list(DealWarning, data.get("gameCategoryWarnings")) + _list(
+            DealWarning, data.get("obtainingTypeWarnings")
+        )
         return cls(
             id=data.get("id", ""),
             status=_enum(ItemDealStatus, data.get("status")),
@@ -714,6 +962,9 @@ class Deal:
             comment_from_buyer=data.get("commentFromBuyer"),
             obtaining=data.get("obtaining"),
             obtaining_fields=_list(ItemDataField, data.get("obtainingFields")),
+            obtaining_mask=ItemDataMask.from_dict(mask) if isinstance(mask, dict) else None,
+            report_problem_enabled=data.get("reportProblemEnabled"),
+            warnings=warnings,
             item=Item.from_dict(item) if isinstance(item, dict) else None,
             user=UserProfile.from_dict(user) if isinstance(user, dict) else None,
             completed_by=UserProfile.from_dict(completed_by)
@@ -763,6 +1014,42 @@ class Testimonial:
             deal=DealProfile.from_dict(deal) if isinstance(deal, dict) else None,
             created_at=parse_datetime(data.get("createdAt")),
             updated_at=parse_datetime(data.get("updatedAt")),
+            raw=data,
+        )
+
+
+@dataclass
+class ItemSale:
+    """Продажа конкретного товара — строка списка «Продажи» на странице товара."""
+
+    id: str
+    status: ItemDealStatus | None = None
+    item_name: str | None = None
+    price: float = 0.0
+    raw_price: float = 0.0
+    attachment_url: str | None = None
+    buyer: UserProfile | None = None
+    testimonial: Testimonial | None = None
+    paid_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ItemSale:
+        item = data.get("item")
+        item = item if isinstance(item, dict) else {}
+        buyer, testimonial = data.get("buyer"), data.get("testimonial")
+        return cls(
+            id=data.get("id", ""),
+            status=_enum(ItemDealStatus, data.get("status")),
+            item_name=item.get("name"),
+            price=to_float(item.get("price"), 0.0) or 0.0,
+            raw_price=to_float(item.get("rawPrice"), 0.0) or 0.0,
+            attachment_url=item.get("attachmentUrl"),
+            buyer=UserProfile.from_dict(buyer) if isinstance(buyer, dict) else None,
+            testimonial=Testimonial.from_dict(testimonial)
+            if isinstance(testimonial, dict)
+            else None,
+            paid_at=parse_datetime(data.get("paidAt")),
             raw=data,
         )
 
@@ -824,6 +1111,153 @@ class Transaction:
             status_expiration_date=parse_datetime(data.get("statusExpirationDate")),
             raw=data,
         )
+
+
+# --- пополнения Steam и Fragment -----------------------------------------
+
+
+@dataclass
+class SteamDeposit:
+    """Пополнение кошелька Steam."""
+
+    id: str
+    status: SteamDepositStatus | None = None
+    status_description: str | None = None
+    amount: float = 0.0
+    amount_after_fee: float = 0.0
+    amount_in_currency: float = 0.0
+    currency: PaymentCurrency | None = None
+    steam_login: str | None = None
+    steam_provider: str | None = None
+    provider_id: TransactionProvider | None = None
+    operation: TransactionOperation | None = None
+    invoice_id: str | None = None
+    promocode: str | None = None
+    pl_token_amount: int | None = None
+    is_new: bool = False
+    user: UserProfile | None = None
+    paid_at: datetime | None = None
+    finished_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SteamDeposit:
+        user = data.get("user")
+        return cls(
+            id=data.get("id", ""),
+            status=_enum(SteamDepositStatus, data.get("status")),
+            status_description=data.get("statusDescription"),
+            amount=to_float(data.get("amount"), 0.0) or 0.0,
+            amount_after_fee=to_float(data.get("amountAfterFee"), 0.0) or 0.0,
+            amount_in_currency=to_float(data.get("amountInCurrency"), 0.0) or 0.0,
+            currency=_enum(PaymentCurrency, data.get("currency")),
+            steam_login=data.get("steamLogin"),
+            steam_provider=data.get("steamProvider"),
+            provider_id=_enum(TransactionProvider, data.get("providerId")),
+            operation=_enum(TransactionOperation, data.get("operation")),
+            invoice_id=str(data["invoiceId"]) if data.get("invoiceId") is not None else None,
+            promocode=data.get("promocode"),
+            pl_token_amount=to_int(data.get("plTokenAmount")),
+            is_new=bool(data.get("isNew")),
+            user=UserProfile.from_dict(user) if isinstance(user, dict) else None,
+            paid_at=parse_datetime(data.get("paidAt")),
+            finished_at=parse_datetime(data.get("finishedAt")),
+            raw=data,
+        )
+
+
+@dataclass
+class FragmentDeposit:
+    """Покупка звёзд или Premium в Telegram через Fragment."""
+
+    id: str
+    status: int | None = None
+    status_description: str | None = None
+    product_type: FragmentProductType | None = None
+    telegram_username: str | None = None
+    stars_amount: int = 0
+    premium_months: int | None = None
+    rub_amount: float = 0.0
+    ton_amount: float = 0.0
+    pl_token_amount: int | None = None
+    transaction_id: str | None = None
+    error_message: str | None = None
+    created_at: datetime | None = None
+    paid_at: datetime | None = None
+    finished_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> FragmentDeposit:
+        return cls(
+            id=data.get("id", ""),
+            status=to_int(data.get("status")),
+            status_description=data.get("statusDescription"),
+            product_type=_enum(FragmentProductType, data.get("productType")),
+            telegram_username=data.get("telegramUsername"),
+            stars_amount=to_int(data.get("starsAmount"), 0) or 0,
+            premium_months=to_int(data.get("premiumMonths")),
+            rub_amount=to_float(data.get("rubAmount"), 0.0) or 0.0,
+            ton_amount=to_float(data.get("tonAmount"), 0.0) or 0.0,
+            pl_token_amount=to_int(data.get("plTokenAmount")),
+            transaction_id=data.get("transactionId"),
+            error_message=data.get("errorMessage"),
+            created_at=parse_datetime(data.get("createdAt")),
+            paid_at=parse_datetime(data.get("paidAt")),
+            finished_at=parse_datetime(data.get("finishedAt")),
+            raw=data,
+        )
+
+
+@dataclass
+class Purchase:
+    """Запись единого списка покупок: сделка, пополнение Steam или Fragment.
+
+    Заполнено ровно одно из `deal`, `steam_deposit`, `fragment_deposit` —
+    какое именно, говорит `type`.
+    """
+
+    type: PurchaseType | None = None
+    created_at: datetime | None = None
+    deal: Deal | None = None
+    steam_deposit: SteamDeposit | None = None
+    fragment_deposit: FragmentDeposit | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def id(self) -> str | None:
+        entry = self.deal or self.steam_deposit or self.fragment_deposit
+        return entry.id if entry else None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Purchase:
+        """Разобрать ребро `UnifiedPurchaseEdge` вместе с узлом."""
+        node = data.get("node")
+        node = _unalias(node) if isinstance(node, dict) else {}
+        kind = str(node.get("__typename", ""))
+        return cls(
+            type=_enum(PurchaseType, data.get("purchaseType")),
+            created_at=parse_datetime(data.get("createdAt")),
+            deal=Deal.from_dict(node) if kind == "ItemDeal" else None,
+            steam_deposit=SteamDeposit.from_dict(node) if kind == "SteamDeposit" else None,
+            fragment_deposit=FragmentDeposit.from_dict(node) if kind == "FragmentDeposit" else None,
+            raw=data,
+        )
+
+
+def _unalias(node: dict[str, Any]) -> dict[str, Any]:
+    """Вернуть полям пополнений обычные имена.
+
+    В union-запросе `status` у сделки, Steam и Fragment разных типов,
+    поэтому запрашиваются они под алиасами `steamStatus`/`fragmentStatus`.
+    """
+    result = dict(node)
+    for prefix in ("steam", "fragment"):
+        for name in ("Status", "StatusDescription"):
+            aliased = prefix + name
+            if aliased in result:
+                result[name[0].lower() + name[1:]] = result.pop(aliased)
+    return result
 
 
 # --- чаты ----------------------------------------------------------------
@@ -1099,6 +1533,25 @@ class PaymentProvider:
             incoming=incoming,
             outgoing=outgoing,
             payment_methods=_list(PaymentMethod, data.get("paymentMethods")),
+            raw=data,
+        )
+
+
+@dataclass
+class SbpBank:
+    """Банк-участник СБП для оплаты через систему быстрых платежей."""
+
+    id: str
+    name: str | None = None
+    icon: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> SbpBank:
+        return cls(
+            id=str(data.get("id", "")),
+            name=data.get("name"),
+            icon=data.get("icon"),
             raw=data,
         )
 

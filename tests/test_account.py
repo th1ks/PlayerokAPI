@@ -7,8 +7,9 @@ import pytest
 import respx
 
 from PlayerokAPI import Account
-from PlayerokAPI.common.endpoints import BASE_URLS, Service
+from PlayerokAPI.common.endpoints import BASE_URLS, GRAPHQL_URL, Service
 from PlayerokAPI.exceptions import TokenError
+from PlayerokAPI.transport import Upload
 
 PUBLIC = BASE_URLS[Service.PUBLIC]
 BFF = BASE_URLS[Service.BFF]
@@ -131,3 +132,81 @@ async def test_viewer_methods_use_documented_rest_fields() -> None:
         await account.viewer.set_avatar("file-1")
         assert avatar.calls.last.request.headers["authorization"] == "Bearer tok"
         assert json.loads(avatar.calls.last.request.content) == {"avatarId": "file-1"}
+
+
+# --- чужой профиль и смена своего -------------------------------------------
+
+
+@respx.mock
+async def test_get_user_unwraps_union() -> None:
+    route = respx.post(GRAPHQL_URL)
+    route.side_effect = [
+        httpx.Response(
+            200,
+            json={
+                "data": {
+                    "user": {
+                        "__typename": "UserFragment",
+                        "id": "u2",
+                        "username": "seller",
+                        "rating": 4.9,
+                        "testimonialCounter": 12,
+                    }
+                }
+            },
+        ),
+        httpx.Response(
+            200,
+            json={
+                "data": {
+                    "user": {
+                        "__typename": "User",
+                        "id": "me",
+                        "username": "me",
+                        "profile": {"id": "me", "username": "me", "rating": 5},
+                    }
+                }
+            },
+        ),
+    ]
+    async with Account() as account:
+        other = await account.viewer.get_user(username="seller")
+        assert other.rating == 4.9 and other.testimonial_counter == 12
+        mine = await account.viewer.get_user(user_id="me")
+        assert mine.rating == 5
+        with pytest.raises(ValueError):
+            await account.viewer.get_user()
+
+    assert json.loads(route.calls[0].request.content)["variables"] == {"username": "seller"}
+
+
+@respx.mock
+async def test_update_profile_with_avatar_goes_multipart() -> None:
+    route = respx.post(GRAPHQL_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={"data": {"updateViewerProfile": {"id": "me", "username": "newnick"}}},
+        )
+    )
+    async with Account(token="tok") as account:
+        profile = await account.viewer.update_profile(
+            username="newnick", avatar=Upload(b"png-bytes", "a.png", "image/png")
+        )
+        assert profile.username == "newnick"
+        with pytest.raises(ValueError):
+            await account.viewer.update_profile()
+
+    body = route.calls.last.request.content
+    assert b'"variables.avatar"' in body and b"png-bytes" in body
+    assert b'"username": "newnick"' in body
+
+
+@respx.mock
+async def test_counter_limits() -> None:
+    respx.post(GRAPHQL_URL).mock(
+        return_value=httpx.Response(
+            200, json={"data": {"counterLimits": {"maxItemsCount": 100, "maxDealsCount": 50}}}
+        )
+    )
+    async with Account(token="tok") as account:
+        assert await account.viewer.counter_limits() == (100, 50)
