@@ -92,6 +92,34 @@ class LotteryMethods:
             auth=True,
         )
 
+    async def daily_claims(self, lottery_id: str) -> Any:
+        """Календарь ежедневных билетов: дни, награды, что уже забрано."""
+        return await self._rest.get(
+            Service.PUBLIC,
+            "/lottery/{lotteryId}/daily-claims",
+            path_params={"lotteryId": lottery_id},
+        )
+
+    async def social_claims(self, lottery_id: str) -> Any:
+        """Билеты за подписки на соцсети и их состояние."""
+        return await self._rest.get(
+            Service.PUBLIC,
+            "/lottery/{lotteryId}/social-claims",
+            path_params={"lotteryId": lottery_id},
+        )
+
+    async def activate_key(self, lottery_id: str, pool_id: str, key: str) -> Any:
+        """Активировать ключ участия в пуле розыгрыша."""
+        if not key:
+            raise ValueError("Пустой ключ")
+        return await self._rest.post(
+            Service.PUBLIC,
+            "/lottery/{lotteryId}/pools/{poolId}/activate-key",
+            path_params={"lotteryId": lottery_id, "poolId": pool_id},
+            json={"key": key},
+            auth=True,
+        )
+
     async def claim_daily(self, lottery_id: str) -> Any:
         """Забрать ежедневный билет."""
         return await self._rest.post(

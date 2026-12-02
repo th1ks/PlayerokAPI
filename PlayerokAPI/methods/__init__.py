@@ -11,6 +11,7 @@ from .lottery import LotteryMethods
 from .misc import MiscMethods
 from .notifications import NotificationsMethods
 from .payments import PaymentsMethods
+from .session import AuthProfile, AuthServiceMethods, SessionInfo
 from .steam import SteamMethods
 from .testimonials import TestimonialsMethods
 from .tokens import PlTokensMethods
@@ -19,6 +20,8 @@ from .viewer import ViewerMethods
 
 __all__ = [
     "AuthMethods",
+    "AuthProfile",
+    "AuthServiceMethods",
     "ChatsMethods",
     "DealsMethods",
     "FilesMethods",
@@ -31,6 +34,7 @@ __all__ = [
     "OtpResult",
     "PaymentsMethods",
     "PlTokensMethods",
+    "SessionInfo",
     "SteamMethods",
     "TestimonialsMethods",
     "TransactionsMethods",
