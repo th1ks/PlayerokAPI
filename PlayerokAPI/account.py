@@ -10,6 +10,7 @@ import httpx
 from .common.endpoints import DEFAULT_USER_AGENT
 from .methods import (
     AuthMethods,
+    AuthServiceMethods,
     ChatsMethods,
     DealsMethods,
     FilesMethods,
@@ -60,8 +61,9 @@ class Account:
         self.graphql = GraphQLTransport(self.http)
         self.ws = WebSocketTransport(self.http)
         self.auth = AuthMethods(self.rest)
+        self.auth_service = AuthServiceMethods(self.rest)
         self.viewer = ViewerMethods(self.rest, self.graphql)
-        self.games = GamesMethods(self.graphql)
+        self.games = GamesMethods(self.graphql, self.user_id)
         self.items = ItemsMethods(self.graphql, self.rest)
         self.chats = ChatsMethods(self.graphql)
         self.deals = DealsMethods(self.graphql, self.rest)
@@ -70,9 +72,9 @@ class Account:
         self.files = FilesMethods(self.rest)
         self.pl_tokens = PlTokensMethods(self.rest)
         self.fragment = FragmentMethods(self.rest)
-        self.steam = SteamMethods(self.rest)
+        self.steam = SteamMethods(self.rest, self.graphql)
         self.lottery = LotteryMethods(self.rest)
-        self.misc = MiscMethods(self.rest)
+        self.misc = MiscMethods(self.rest, self.graphql)
         self.payments = PaymentsMethods(self.graphql)
         self.notifications = NotificationsMethods(self.graphql, self.user_id)
         self._me: User | None = None

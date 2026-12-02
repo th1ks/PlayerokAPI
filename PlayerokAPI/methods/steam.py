@@ -2,21 +2,116 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from ..common.endpoints import Service
-from ..common.utils import drop_none
+from ..common.utils import drop_none, to_int
 from ..enums import TransactionProvider
+from ..exceptions import PlayerokError
+from ..transport.graphql import GraphQLTransport
 from ..transport.rest import RestTransport
+from ..types import LimitRange, Page, SteamDeposit
+from . import fields
 
 __all__ = ["SteamMethods"]
 
+_DEPOSITS = f"""
+query SteamDeposits($filter: SteamDepositFilter, $pagination: Pagination, $sort: Sort) {{
+    steamDeposits(filter: $filter, pagination: $pagination, sort: $sort) {{
+        edges {{ node {{ {fields.STEAM_DEPOSIT} }} }}
+        pageInfo {{ {fields.PAGE_INFO} }}
+        totalCount
+    }}
+}}
+"""
+_DEPOSIT_LOGS = """
+query SteamDepositLogs($id: UUID!) {
+    steamDepositLogs(steamDepositId: $id) { id event createdAt }
+}
+"""
+_COUNT = "query TotalSteamDepositsCount { totalSteamDepositsCount }"
+_DISABLED = "query SteamServiceDisabled { steamServiceDisabled }"
+
 
 class SteamMethods:
-    """Ручки этого раздела принимают только multipart — отсюда `form=`."""
+    """Ручки создания пополнения принимают только multipart — отсюда `form=`.
 
-    def __init__(self, rest: RestTransport) -> None:
+    История пополнений и статус сервиса идут через GraphQL: у REST
+    для них пока только заглушки с откатом на те же запросы.
+    """
+
+    def __init__(self, rest: RestTransport, graphql: GraphQLTransport | None = None) -> None:
         self._rest = rest
+        self._graphql = graphql
+
+    async def is_available(self) -> bool:
+        """Работает ли пополнение Steam сейчас."""
+        data = await self._gql().execute(_DISABLED, operation_name="SteamServiceDisabled")
+        return not data.get("steamServiceDisabled")
+
+    async def deposit_limits(self) -> LimitRange:
+        """Минимальная и максимальная сумма пополнения в рублях."""
+        payload = await self._rest.get(Service.STEAM, "/steam/deposit-limits")
+        if not isinstance(payload, dict):
+            raise PlayerokError("Неожиданный ответ лимитов пополнения Steam")
+        return LimitRange.from_dict(payload)
+
+    async def deposits(
+        self,
+        *,
+        filter: Mapping[str, Any] | None = None,
+        first: int = 20,
+        after: str | None = None,
+    ) -> Page[SteamDeposit]:
+        """Свои пополнения с фильтром `SteamDepositFilter`."""
+        if first < 1:
+            raise ValueError("first должен быть положительным")
+        data = await self._gql().execute(
+            _DEPOSITS,
+            {
+                "filter": dict(filter or {}),
+                "pagination": drop_none({"first": first, "after": after}),
+            },
+            operation_name="SteamDeposits",
+            auth=True,
+        )
+        connection = data.get("steamDeposits")
+        if not isinstance(connection, dict):
+            raise PlayerokError("Пустой или неожиданный ответ steamDeposits")
+        return Page.from_connection(connection, SteamDeposit)
+
+    async def deposit(self, deposit_id: str) -> SteamDeposit:
+        """Одно пополнение по идентификатору."""
+        payload = await self._rest.get(
+            Service.PUBLIC,
+            "/steam/deposits/{id}",
+            path_params={"id": deposit_id},
+            auth=True,
+        )
+        if not isinstance(payload, dict):
+            raise PlayerokError("Неожиданный ответ пополнения Steam")
+        return SteamDeposit.from_dict(payload)
+
+    async def deposit_logs(self, deposit_id: str) -> list[dict[str, Any]]:
+        """Журнал статусов пополнения: `PROCESSING`, `CONFIRMED`, `FAILED`."""
+        data = await self._gql().execute(
+            _DEPOSIT_LOGS, {"id": deposit_id}, operation_name="SteamDepositLogs", auth=True
+        )
+        logs = data.get("steamDepositLogs")
+        return (
+            [entry for entry in logs if isinstance(entry, dict)] if isinstance(logs, list) else []
+        )
+
+    async def deposits_count(self) -> int:
+        """Сколько пополнений Steam проведено на площадке за всё время."""
+        data = await self._gql().execute(_COUNT, operation_name="TotalSteamDepositsCount")
+        return to_int(data.get("totalSteamDepositsCount"), 0) or 0
+
+    def _gql(self) -> GraphQLTransport:
+        if self._graphql is None:
+            raise PlayerokError("Нужен GraphQL-транспорт")
+        return self._graphql
 
     async def currency_rate(self, from_currency: str, to_currency: str | None = None) -> Any:
         """Курс конвертации для пополнения."""

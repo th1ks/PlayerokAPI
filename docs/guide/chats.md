@@ -16,6 +16,22 @@ await acc.chats.search(filter={"unread": True, "type": "PM"})
 await acc.chats.search(filter={"bookmarked": True})
 ```
 
+Только число, без самой выборки:
+
+```python
+unread = await acc.viewer.unread_chats_count()  # как счётчик в шапке сайта
+await acc.chats.count({"type": "PM"})  # любой фильтр ChatFilter
+```
+
+## Закладки и системный чат
+
+```python
+chat = await acc.chats.toggle_bookmark(chat_id)  # добавить или убрать
+print(chat.bookmarked)
+
+system = await acc.chats.system_chat()  # уведомления площадки
+```
+
 ## Собеседник
 
 У личного диалога двое участников, и чтобы найти второго, нужен свой
@@ -66,6 +82,14 @@ await acc.chats.send(chat_id, image_ids=[file_id])
 ```
 
 Сообщение должно содержать текст или хотя бы одну картинку.
+
+Ответ на конкретное сообщение — через `reply_to`:
+
+```python
+await acc.chats.send(chat_id, "Да, в наличии", reply_to=message.id)
+```
+
+У такого сообщения заполнен `reply_to_id`.
 
 ## Прочитано
 

@@ -35,6 +35,14 @@ print(url)
 Платит пользователь уже в браузере. Результат придёт событием
 {attr}`~PlayerokAPI.EventType.NEW_TRANSACTION`.
 
+Для СБП можно заранее выбрать банк — список публичный:
+
+```python
+banks = await acc.payments.sbp_banks()
+sber = next(bank for bank in banks if "Сбер" in (bank.name or ""))
+url = await acc.payments.create_payment_url(1000, "SBP", sbp_bank_member_id=sber.id)
+```
+
 ## Карты
 
 ```python
@@ -78,12 +86,46 @@ await acc.fragment.buy("durov", 50)
 `buy` списывает с баланса Playerok, `buy_external` — платит внешним
 провайдером.
 
+Там же продаётся Telegram Premium. Сроки и цены лежат в конфигурации:
+
+```python
+for option in config["premium"]["items"]:
+    print(option["months"], option["rubPrice"])
+
+await acc.fragment.buy_premium("durov", 3)
+await acc.fragment.buy_premium_external("durov", 12, "SBP")
+```
+
 ## Steam
 
 ```python
-await acc.steam.check_payment_possibility("steam_login")
-await acc.steam.currency_rate("KZT", "RUB")
-await acc.steam.create_deposit("SBP", 500, account="steam_login")
+if await acc.steam.is_available():
+    limits = await acc.steam.deposit_limits()  # от limits.min до limits.max ₽
+    await acc.steam.check_payment_possibility("steam_login")
+    await acc.steam.currency_rate("KZT", "RUB")
+    await acc.steam.create_deposit("SBP", 500, account="steam_login")
+```
+
+История своих пополнений — типизированная, со статусом и журналом:
+
+```python
+for deposit in await acc.steam.deposits(first=10):
+    print(deposit.steam_login, deposit.amount, deposit.status)
+
+deposit = await acc.steam.deposit(deposit_id)
+logs = await acc.steam.deposit_logs(deposit_id)
+```
+
+Смена статуса пополнения приходит событием
+{attr}`~PlayerokAPI.EventType.STEAM_DEPOSIT_UPDATED`, покупки звёзд —
+{attr}`~PlayerokAPI.EventType.FRAGMENT_DEPOSIT_UPDATED`. Все покупки
+вместе со сделками отдаёт `acc.deals.purchases()`.
+
+## О площадке
+
+```python
+await acc.misc.public_stats()  # пользователи, товары, сделки, отзывы
+await acc.misc.maintenance_warning()  # текст плашки о техработах или None
 ```
 
 ## Защита средств
@@ -115,6 +157,15 @@ if lottery:
 
 Покупка билетов идемпотентна: ключ уходит в заголовке `idempotency-key`,
 и повтор того же запроса не спишет деньги дважды.
+
+Ежедневные билеты и билеты за подписки — отдельными списками,
+ключ участия активируется в конкретном пуле:
+
+```python
+await acc.lottery.daily_claims(lottery_id)
+await acc.lottery.social_claims(lottery_id)
+await acc.lottery.activate_key(lottery_id, pool_id, "ABCD-1234")
+```
 
 ```python
 await acc.lottery.buy_tickets(lottery_id, pool_id, 3, idempotency_key="my-key-1")

@@ -6,8 +6,10 @@ from .events import (
     DealEvent,
     Event,
     EventType,
+    FragmentDepositEvent,
     ItemEvent,
     MessageEvent,
+    SteamDepositEvent,
     TransactionEvent,
 )
 from .listener import Listener
@@ -21,10 +23,12 @@ __all__ = [
     "DealEvent",
     "Event",
     "EventType",
+    "FragmentDepositEvent",
     "ItemEvent",
     "Listener",
     "MessageEvent",
     "PollingRunner",
+    "SteamDepositEvent",
     "Subscription",
     "TransactionEvent",
 ]

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..common.utils import drop_none
+from ..common.utils import drop_none, to_int
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport
 from ..types import Page, Transaction
@@ -25,6 +25,9 @@ query Transactions($pagination: Pagination, $filter: TransactionFilter!, $sort: 
 }}
 """
 _GET = f"query Transaction($id: UUID!) {{ transaction(id: $id) {{ {_FIELDS} }} }}"
+_COUNT = """
+query CountTransactions($filter: TransactionFilter) { countTransactions(filter: $filter) }
+"""
 _WITHDRAW = f"""
 mutation RequestWithdrawal($input: CreateWithdrawalTransactionInput!) {{
     requestWithdrawal(input: $input) {{ {_FIELDS} }}
@@ -65,6 +68,13 @@ class TransactionsMethods:
             _GET, {"id": transaction_id}, operation_name="Transaction", auth=True
         )
         return Transaction.from_dict(_object(data, "transaction"))
+
+    async def count(self, filter: Mapping[str, Any] | None = None) -> int:
+        """Сколько транзакций подходит под `TransactionFilter`."""
+        data = await self._graphql.execute(
+            _COUNT, {"filter": dict(filter or {})}, operation_name="CountTransactions", auth=True
+        )
+        return to_int(data.get("countTransactions"), 0) or 0
 
     async def withdraw(
         self,
