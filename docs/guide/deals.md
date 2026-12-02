@@ -15,7 +15,31 @@ sales = await acc.deals.search(
 ```
 
 `IN` — покупки, деньги уходят со счёта. `OUT` — продажи.
-Остальные ключи соответствуют `ItemDealFilter`.
+Остальные ключи соответствуют `ItemDealFilter`. Только число —
+`await acc.deals.count(filter)`.
+
+## Все покупки
+
+Раздел «Покупки» на сайте объединяет сделки по товарам, пополнения Steam
+и покупки звёзд Telegram. Так же делает `purchases`:
+
+```python
+from PlayerokAPI import PurchaseType
+
+page = await acc.deals.purchases(status="ACTIVE", first=20)
+for purchase in page:
+    if purchase.deal:
+        print("сделка", purchase.deal.item.name, purchase.deal.status)
+    elif purchase.steam_deposit:
+        print("Steam", purchase.steam_deposit.steam_login, purchase.steam_deposit.amount)
+    elif purchase.fragment_deposit:
+        print("звёзды", purchase.fragment_deposit.stars_amount)
+
+only_steam = await acc.deals.purchases(types=[PurchaseType.STEAM_DEPOSIT])
+```
+
+У каждой записи заполнено ровно одно из `deal`, `steam_deposit`,
+`fragment_deposit` — какое именно, говорит `type`.
 
 ## Одна сделка
 
@@ -29,6 +53,25 @@ deal.chat_id  # чат со второй стороной
 deal.transaction.value
 deal.url
 ```
+
+Категория может показывать на разных этапах сделки предупреждения —
+они собраны в `deal.warnings` вместе с этапом в `status`.
+
+### Скрытые данные сделки
+
+Данные покупателя для передачи товара площадка прячет так же, как данные
+товара. В сделке об этом говорит `obtaining_mask`:
+
+```python
+if deal.has_hidden_data and deal.obtaining_mask.can_reveal:
+    revealed = await acc.deals.reveal_data(deal.id)
+    for field in revealed.obtaining_fields:
+        print(field.label, field.value)
+```
+
+По умолчанию раскрываются данные покупателя (`OBTAINING_DATA`); за данными
+самого товара идите с `section=GameCategoryDataFieldType.ITEM_DATA`.
+Журнал просмотров — `deals.reveal_events(deal.id)`.
 
 ## Покупка
 
@@ -65,15 +108,18 @@ else:
 товара, `STEAM_TOP_UP` для пополнения Steam, `FRAGMENT_STARS` для звёзд,
 `WITHDRAW` для вывода.
 
-Остальные поля `CreateItemDealInput` передаются через `extra`:
+Если категория требует данные покупателя, они передаются по идентификаторам
+полей из `games.data_fields` с типом `OBTAINING_DATA`:
 
 ```python
 await acc.deals.create(
     item_id,
     "LOCAL",
-    extra={"obtainingFields": [{"id": field_id, "value": "nickname"}]},
+    obtaining_fields={nickname_field.id: "nickname"},
 )
 ```
+
+Остальные поля `CreateItemDealInput` — через `extra`.
 
 ## Смена статуса
 
@@ -101,6 +147,12 @@ await acc.deals.report_problem(
 
 Для завершённых сделок список другой: `problem_types(finished=True)`.
 
+Снять отметку о проблеме, когда всё решилось:
+
+```python
+await acc.deals.resolve_problem(deal_id)
+```
+
 ## Отзывы
 
 ```python
@@ -109,6 +161,8 @@ await acc.testimonials.create(deal_id, 5, text="Всё быстро, спаси�
 page = await acc.testimonials.search(filter={"userId": seller_id}, first=20)
 for testimonial in page:
     print(testimonial.rating, testimonial.text)
+
+total = await acc.testimonials.count({"userId": seller_id})
 ```
 
 ## Транзакции
@@ -117,6 +171,8 @@ for testimonial in page:
 page = await acc.transactions.search(filter={"direction": "IN"}, first=20)
 for transaction in page:
     print(transaction.operation, transaction.value, transaction.status)
+
+total = await acc.transactions.count({"direction": "IN"})
 ```
 
 ## Вывод средств

@@ -5,9 +5,11 @@ from __future__ import annotations
 from typing import Any
 
 from ..common.endpoints import Service
+from ..common.utils import drop_none, to_int
 from ..exceptions import PlayerokError
-from ..transport import GraphQLTransport, RestTransport
-from ..types import BankCard, User, UserBalance
+from ..transport import GraphQLTransport, RestTransport, Upload
+from ..types import BankCard, User, UserBalance, UserProfile
+from . import fields
 
 __all__ = ["ViewerMethods"]
 
@@ -17,6 +19,26 @@ mutation SetFundsProtectionActive($input: SetFundsProtectionActiveInput!) {
     setFundsProtectionActive(input: $input)
 }
 """
+_PROFILE_FIELDS = f"""
+    {fields.USER} rating testimonialCounter isBlocked isVip createdAt
+    supportChatId systemChatId
+"""
+# `user` отдаёт union: свой профиль приходит как User, чужой — как UserFragment.
+_GET_USER = f"""
+query User($id: UUID, $username: String) {{
+    user(id: $id, username: $username) {{
+        __typename
+        ... on UserFragment {{ {_PROFILE_FIELDS} }}
+        ... on User {{ id username role createdAt profile {{ {_PROFILE_FIELDS} }} }}
+    }}
+}}
+"""
+_UPDATE_PROFILE = f"""
+mutation UpdateViewerProfile($input: UpdateUserProfileInput!, $avatar: Upload) {{
+    updateViewerProfile(input: $input, avatar: $avatar) {{ {_PROFILE_FIELDS} }}
+}}
+"""
+_COUNTER_LIMITS = "query CounterLimits { counterLimits { maxItemsCount maxDealsCount } }"
 
 
 class ViewerMethods:
@@ -39,6 +61,72 @@ class ViewerMethods:
         if not isinstance(payload, dict):
             raise PlayerokError("Неожиданный ответ /viewer/balance")
         return UserBalance.from_dict(payload)
+
+    async def get_user(
+        self, *, user_id: str | None = None, username: str | None = None
+    ) -> UserProfile:
+        """Публичный профиль любого пользователя по id или имени."""
+        if bool(user_id) == bool(username):
+            raise ValueError("Укажите ровно один из user_id или username")
+        data = await self._graphql.execute(
+            _GET_USER, {"id": user_id, "username": username}, operation_name="User"
+        )
+        payload = _dict(data.get("user"), "user")
+        if payload.get("__typename") == "User" and isinstance(payload.get("profile"), dict):
+            payload = payload["profile"]
+        return UserProfile.from_dict(payload)
+
+    async def update_profile(
+        self,
+        *,
+        username: str | None = None,
+        avatar: Upload | None = None,
+        avatar_id: str | None = None,
+        remove_avatar: bool = False,
+    ) -> UserProfile:
+        """Сменить имя или аватар.
+
+        Аватар — либо файл (`avatar`), либо идентификатор уже загруженного
+        файла (`avatar_id`), либо `remove_avatar=True`, чтобы убрать.
+        """
+        if username is None and avatar is None and avatar_id is None and not remove_avatar:
+            raise ValueError("Нечего менять")
+        body = drop_none(
+            {
+                "username": username,
+                "avatarId": avatar_id,
+                "removeAvatar": True if remove_avatar else None,
+            }
+        )
+        variables: dict[str, Any] = {"input": body}
+        if avatar is not None:
+            variables["avatar"] = None
+        data = await self._graphql.execute(
+            _UPDATE_PROFILE,
+            variables,
+            uploads={"avatar": avatar} if avatar is not None else None,
+            operation_name="UpdateViewerProfile",
+            auth=True,
+        )
+        return UserProfile.from_dict(_dict(data.get("updateViewerProfile"), "updateViewerProfile"))
+
+    async def counter_limits(self) -> tuple[int, int]:
+        """Лимиты аккаунта: сколько товаров и сделок можно держать одновременно."""
+        data = await self._graphql.execute(
+            _COUNTER_LIMITS, operation_name="CounterLimits", auth=True
+        )
+        limits = _dict(data.get("counterLimits"), "counterLimits")
+        return (
+            to_int(limits.get("maxItemsCount"), 0) or 0,
+            to_int(limits.get("maxDealsCount"), 0) or 0,
+        )
+
+    async def unread_chats_count(self) -> int:
+        """Сколько чатов с непрочитанными сообщениями."""
+        payload = await self._rest.get(Service.BFF, "/viewer/chats/unread-count", auth=True)
+        if not isinstance(payload, dict):
+            raise PlayerokError("Неожиданный ответ счётчика непрочитанных")
+        return to_int(payload.get("count"), 0) or 0
 
     async def is_username_taken(self, username: str) -> bool:
         payload = await self._rest.get(

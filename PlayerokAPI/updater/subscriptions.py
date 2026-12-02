@@ -7,15 +7,26 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..methods import fields
-from ..types import Chat, ChatMessage, Deal, Item, Transaction, UserBalance
+from ..types import (
+    Chat,
+    ChatMessage,
+    Deal,
+    FragmentDeposit,
+    Item,
+    SteamDeposit,
+    Transaction,
+    UserBalance,
+)
 from .events import (
     BalanceUpdatedEvent,
     ChatEvent,
     DealEvent,
     Event,
     EventType,
+    FragmentDepositEvent,
     ItemEvent,
     MessageEvent,
+    SteamDepositEvent,
     TransactionEvent,
 )
 
@@ -59,6 +70,16 @@ def _transaction(event_type: EventType, payload: dict[str, Any]) -> Event:
 
 def _balance(event_type: EventType, payload: dict[str, Any]) -> Event:
     return BalanceUpdatedEvent(type=event_type, raw=payload, balance=UserBalance.from_dict(payload))
+
+
+def _steam(event_type: EventType, payload: dict[str, Any]) -> Event:
+    return SteamDepositEvent(type=event_type, raw=payload, deposit=SteamDeposit.from_dict(payload))
+
+
+def _fragment(event_type: EventType, payload: dict[str, Any]) -> Event:
+    return FragmentDepositEvent(
+        type=event_type, raw=payload, deposit=FragmentDeposit.from_dict(payload)
+    )
 
 
 def _doc(operation: str, signature: str, root_call: str, body: str) -> str:
@@ -199,6 +220,20 @@ SUBSCRIPTIONS: tuple[Subscription, ...] = (
         ),
         "userBalanceUpdated",
         _balance,
+    ),
+    Subscription(
+        EventType.STEAM_DEPOSIT_UPDATED,
+        "steamDepositStatus",
+        _doc("steamDepositStatus", "", "steamDepositStatus", fields.STEAM_DEPOSIT),
+        "steamDepositStatus",
+        _steam,
+    ),
+    Subscription(
+        EventType.FRAGMENT_DEPOSIT_UPDATED,
+        "fragmentDepositStatus",
+        _doc("fragmentDepositStatus", "", "fragmentDepositStatus", fields.FRAGMENT_DEPOSIT),
+        "fragmentDepositStatus",
+        _fragment,
     ),
 )
 

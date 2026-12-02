@@ -8,14 +8,41 @@ from ..common.endpoints import Service
 from ..common.utils import drop_none
 from ..enums import FundsProtectionCodeType
 from ..exceptions import PlayerokError
+from ..transport.graphql import GraphQLTransport
 from ..transport.rest import RestTransport
 
 __all__ = ["MiscMethods"]
 
+_MAINTENANCE = "query MaintenanceWarning { maintenanceWarning { enabled text } }"
+_PUBLIC_STATS = """
+query PublicStats { publicStats { id users items deals testimonials avgRating } }
+"""
+
 
 class MiscMethods:
-    def __init__(self, rest: RestTransport) -> None:
+    def __init__(self, rest: RestTransport, graphql: GraphQLTransport | None = None) -> None:
         self._rest = rest
+        self._graphql = graphql
+
+    async def maintenance_warning(self) -> str | None:
+        """Текст плашки о технических работах, если она включена."""
+        if self._graphql is None:
+            raise PlayerokError("Нужен GraphQL-транспорт")
+        data = await self._graphql.execute(_MAINTENANCE, operation_name="MaintenanceWarning")
+        warning = data.get("maintenanceWarning")
+        if not isinstance(warning, dict) or not warning.get("enabled"):
+            return None
+        return str(warning.get("text") or "")
+
+    async def public_stats(self) -> dict[str, Any]:
+        """Публичные счётчики площадки: пользователи, товары, сделки, отзывы."""
+        if self._graphql is None:
+            raise PlayerokError("Нужен GraphQL-транспорт")
+        data = await self._graphql.execute(_PUBLIC_STATS, operation_name="PublicStats")
+        stats = data.get("publicStats")
+        if not isinstance(stats, dict):
+            raise PlayerokError("Неожиданный ответ publicStats")
+        return stats
 
     async def user_geo(self) -> str | None:
         """Код страны, который площадка определила по адресу."""

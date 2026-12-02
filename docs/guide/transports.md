@@ -23,6 +23,7 @@ acc.ws  # WebSocketTransport — подписки
 | `BFF` | `https://bff.playerok.com/rest-api/public` | `Authorization: Bearer` |
 | `AUTH` | `https://sapi.playerok.com` | cookie `token` |
 | `CATALOG` | `https://api.playerok.com` | не требуется |
+| `STEAM` | `https://steam.playerok.com/rest-api` | не требуется |
 
 Токен живёт в cookie-джаре на домене `.playerok.com`, поэтому уходит
 во все поддомены сразу. Для BFF он дополнительно кладётся в заголовок —
