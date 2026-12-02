@@ -48,6 +48,57 @@ await acc.auth.logout()
 
 Сессия на стороне площадки закрывается, токен в клиенте очищается.
 
+## Новый сервис авторизации
+
+Площадка переводит вход и профиль на отдельный сервис
+`sapi.playerok.com/auth/v1`. Сессия там — пара cookie `access` и `refresh`,
+в переходном режиме вместе с ними выдаётся и привычная `token`. Тот же
+путь входа доступен через `acc.auth_service`:
+
+```python
+async with Account() as acc:
+    await acc.auth_service.send_otp("mail@example.com")
+    result = await acc.auth_service.confirm_otp("mail@example.com", "123456")
+    if result.requires_two_factor:
+        await acc.auth_service.confirm_second_factor(result, "654321")
+    print(acc.token)
+```
+
+Пара cookie живёт в клиенте и уходит на все поддомены сама. Продлить её,
+не входя заново:
+
+```python
+session = await acc.auth_service.refresh()
+if session is None:
+    ...  # продлевать нечего, нужен новый вход
+else:
+    print(session.access_expires_at)
+```
+
+Профиль, привязки и 2FA на том же сервисе:
+
+```python
+me = await acc.auth_service.me()  # AuthProfile: id, username, email, аватар
+await acc.auth_service.identities()  # список UserIdentity
+await acc.auth_service.set_username("newnick")
+
+file_id = await acc.auth_service.upload_path("avatar.png")
+await acc.auth_service.set_avatar(file_id)
+
+await acc.auth_service.request_two_factor_email_code()
+setup = await acc.auth_service.setup_two_factor("123456")
+await acc.auth_service.confirm_two_factor(setup["token"], "654321")
+await acc.auth_service.disable_two_factor()
+```
+
+Публичный профиль по имени и проверка имени работают без токена:
+
+```python
+seller = await acc.auth_service.get_user("seller")
+print(seller.username, seller.avatar_url, seller.created_at)
+await acc.auth_service.is_username_taken("newnick")
+```
+
 ## Профиль
 
 ```python

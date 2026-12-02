@@ -31,7 +31,7 @@ from .exceptions import (
     UnauthorizedError,
     WebSocketError,
 )
-from .methods import OtpResult
+from .methods import AuthProfile, OtpResult, SessionInfo
 from .types import (
     Chat,
     ChatMessage,
@@ -76,6 +76,7 @@ __version__ = "0.3.0"
 
 __all__ = [
     "Account",
+    "AuthProfile",
     "AuthRequiredError",
     "BalanceUpdatedEvent",
     "Chat",
@@ -121,6 +122,7 @@ __all__ = [
     "PurchaseType",
     "RateLimitError",
     "RevealedItemData",
+    "SessionInfo",
     "SortDirection",
     "SteamDeposit",
     "SteamDepositEvent",

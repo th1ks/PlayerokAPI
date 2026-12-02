@@ -41,7 +41,7 @@ REST-first гибрид. Где у площадки есть REST — идём �
 |-----------|--------------------------------------------|------------------------------------------------------|
 | REST      | `https://playerok.com/rest-api/public`     | основной публичный, cookie `token`                   |
 | REST      | `https://bff.playerok.com/rest-api/public` | BFF, `Authorization: Bearer <token>`                 |
-| REST      | `https://sapi.playerok.com`                | авторизация, `/auth/v1/...`                          |
+| REST      | `https://sapi.playerok.com`                | новый сервис авторизации `/auth/v1/...`: вход, пара cookie `access`/`refresh`, профиль, 2FA |
 | REST      | `https://api.playerok.com`                 | клиентский каталог, `/v1/catalog/items/top`, `/v1/catalog/items/official` |
 | REST      | `https://steam.playerok.com/rest-api`      | сервис Steam, `/steam/deposit-limits`                 |
 | GraphQL   | `https://playerok.com/graphql`             | товары, чаты, сделки, отзывы, транзакции             |

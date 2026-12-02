@@ -7,6 +7,13 @@
    :members:
 ```
 
+## Сервис авторизации
+
+```{eval-rst}
+.. automodule:: PlayerokAPI.methods.session
+   :members:
+```
+
 ## Профиль
 
 ```{eval-rst}
