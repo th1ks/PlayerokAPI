@@ -58,15 +58,60 @@ class FragmentMethods:
             json={"username": username},
         )
 
-    async def buy(self, username: str, stars_amount: int) -> Any:
-        """Купить звёзды с баланса Playerok."""
+    async def buy(
+        self, username: str, stars_amount: int, *, confirmation_code: str | None = None
+    ) -> Any:
+        """Купить звёзды с баланса Playerok.
+
+        При включённой защите средств нужен код с почты
+        (`misc.send_funds_protection_code` с типом `FRAGMENT_STARS`).
+        """
         _check(username, stars_amount)
         return await self._rest.post(
             Service.PUBLIC,
             "/fragment/buy",
-            json={"username": username, "starsAmount": stars_amount},
+            json=drop_none(
+                {
+                    "username": username,
+                    "starsAmount": stars_amount,
+                    "confirmationCode": confirmation_code,
+                }
+            ),
             auth=True,
         )
+
+    async def buy_premium(
+        self, username: str, months: int, *, confirmation_code: str | None = None
+    ) -> Any:
+        """Купить Telegram Premium с баланса Playerok.
+
+        Доступные сроки и цены — в `config()["premium"]["items"]`.
+        """
+        _check_premium(username, months)
+        return await self._rest.post(
+            Service.PUBLIC,
+            "/fragment/premium/buy",
+            json=drop_none(
+                {"username": username, "months": months, "confirmationCode": confirmation_code}
+            ),
+            auth=True,
+        )
+
+    async def buy_premium_external(
+        self,
+        username: str,
+        months: int,
+        provider_id: str,
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> Any:
+        """Купить Telegram Premium внешней оплатой, минуя баланс."""
+        _check_premium(username, months)
+        if not provider_id:
+            raise ValueError("Нужен provider_id")
+        body = dict(extra or {})
+        body.update({"username": username, "months": months, "providerId": provider_id})
+        return await self._rest.post(Service.PUBLIC, "/fragment/premium/buy-external", json=body)
 
     async def buy_external(
         self,
@@ -98,3 +143,10 @@ def _check(username: str, stars_amount: int) -> None:
         raise ValueError("Пустой ник")
     if stars_amount < 1:
         raise ValueError("Количество звёзд должно быть положительным")
+
+
+def _check_premium(username: str, months: int) -> None:
+    if not username:
+        raise ValueError("Пустой ник")
+    if months < 1:
+        raise ValueError("Срок подписки должен быть положительным")
