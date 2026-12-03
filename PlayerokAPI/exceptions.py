@@ -54,6 +54,8 @@ class HTTPError(PlayerokError):
     `message` — текст ошибки, вытащенный из тела: площадка отдаёт его
     в двух формах, `{"statusCode", "message", "errors": [...]}`
     и `{"error", "message", "statusCode"}`.
+    `code` — машинный код ошибки, если сервис его прислал:
+    сервис чатов отвечает `{"statusCode", "code", "message"}`.
     """
 
     def __init__(
@@ -67,6 +69,8 @@ class HTTPError(PlayerokError):
         self.url = url
         self.payload = payload
         self.message = message or _extract_message(payload) or f"HTTP {status_code}"
+        code = payload.get("code") if isinstance(payload, dict) else None
+        self.code: str | None = code if isinstance(code, str) else None
         super().__init__(f"{status_code} {url}: {self.message}")
 
 

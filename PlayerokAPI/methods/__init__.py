@@ -1,6 +1,7 @@
 """Клиентские методы API."""
 
 from .auth import AuthMethods, OtpResult
+from .chat_service import ChatServiceMethods
 from .chats import ChatsMethods
 from .deals import DealsMethods
 from .files import FilesMethods
@@ -22,6 +23,7 @@ __all__ = [
     "AuthMethods",
     "AuthProfile",
     "AuthServiceMethods",
+    "ChatServiceMethods",
     "ChatsMethods",
     "DealsMethods",
     "FilesMethods",

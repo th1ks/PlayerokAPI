@@ -24,10 +24,11 @@ acc.ws  # WebSocketTransport — подписки
 | `AUTH` | `https://sapi.playerok.com` | cookie `token` |
 | `CATALOG` | `https://api.playerok.com` | не требуется |
 | `STEAM` | `https://steam.playerok.com/rest-api` | не требуется |
+| `CHAT` | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` |
 
 Токен живёт в cookie-джаре на домене `.playerok.com`, поэтому уходит
-во все поддомены сразу. Для BFF он дополнительно кладётся в заголовок —
-этим занимается сам транспорт.
+во все поддомены сразу. Для BFF и сервиса чатов он дополнительно
+кладётся в заголовок — этим занимается сам транспорт.
 
 ## Свой REST-запрос
 

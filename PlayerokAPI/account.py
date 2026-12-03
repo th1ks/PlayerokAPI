@@ -11,6 +11,7 @@ from .common.endpoints import DEFAULT_USER_AGENT
 from .methods import (
     AuthMethods,
     AuthServiceMethods,
+    ChatServiceMethods,
     ChatsMethods,
     DealsMethods,
     FilesMethods,
@@ -29,7 +30,13 @@ from .methods import (
 )
 from .transport import GraphQLTransport, HttpTransport, RestTransport, WebSocketTransport
 from .types import ChatMessage, User, UserBalance
-from .updater import EventType, Listener, PollingRunner
+from .updater import (
+    ChatServiceEventType,
+    ChatServiceListener,
+    EventType,
+    Listener,
+    PollingRunner,
+)
 
 __all__ = ["Account"]
 
@@ -66,6 +73,7 @@ class Account:
         self.games = GamesMethods(self.graphql, self.user_id)
         self.items = ItemsMethods(self.graphql, self.rest)
         self.chats = ChatsMethods(self.graphql)
+        self.chat_service = ChatServiceMethods(self.rest)
         self.deals = DealsMethods(self.graphql, self.rest)
         self.testimonials = TestimonialsMethods(self.graphql)
         self.transactions = TransactionsMethods(self.graphql)
@@ -122,6 +130,12 @@ class Account:
     ) -> Listener:
         """Слушатель событий на подписках WebSocket."""
         return Listener(self, events=events, filters=filters)
+
+    def chat_listener(
+        self, *, events: Iterable[ChatServiceEventType] | None = None
+    ) -> ChatServiceListener:
+        """Слушатель событий сервиса чатов через Centrifugo. Тестовая интеграция."""
+        return ChatServiceListener(self, events=events)
 
     def polling(self, *, interval: float = 5.0) -> PollingRunner:
         """Запасной источник событий для окружений без WebSocket."""
