@@ -16,6 +16,9 @@
 .. automodule:: PlayerokAPI.transport.ws
    :members:
 
+.. automodule:: PlayerokAPI.transport.centrifugo
+   :members:
+
 .. automodule:: PlayerokAPI.common.utils
    :members:
 ```

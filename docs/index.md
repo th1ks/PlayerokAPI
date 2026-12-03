@@ -40,6 +40,7 @@ asyncio.run(main())
 | REST `api.playerok.com/v1/catalog` | публичный каталог: популярное и официальный магазин |
 | GraphQL `playerok.com/graphql` | товары, чаты, сообщения, сделки, отзывы, транзакции |
 | WebSocket `wss://ws.playerok.com/graphql` | события в реальном времени |
+| REST `api.playerok.com/chat/v1` и Centrifugo | новый сервис чатов — тестовая интеграция, см. {doc}`guide/chat-service` |
 
 Где у площадки есть REST — библиотека идёт в REST. Админские и внутренние
 ручки сознательно не реализованы: только то, чем пользуется обычный клиент.
@@ -52,6 +53,7 @@ guide/quickstart
 guide/auth
 guide/catalog
 guide/chats
+guide/chat-service
 guide/deals
 guide/payments
 guide/events
