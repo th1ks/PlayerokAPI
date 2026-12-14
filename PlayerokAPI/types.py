@@ -54,8 +54,15 @@ __all__ = [
     "CategoryAgreement",
     "CategoryInstruction",
     "Chat",
+    "ChatAttachment",
+    "ChatCards",
     "ChatMessage",
     "ChatMessageButton",
+    "ChatServiceChat",
+    "ChatServiceMessage",
+    "ChatUnread",
+    "ChatsUnreadSummary",
+    "CursorPage",
     "DataFieldValidation",
     "Deal",
     "DealProfile",
@@ -1419,6 +1426,265 @@ class Chat:
             created_at=parse_datetime(data.get("createdAt")),
             started_at=parse_datetime(data.get("startedAt")),
             finished_at=parse_datetime(data.get("finishedAt")),
+            raw=data,
+        )
+
+
+# --- сервис чатов --------------------------------------------------------
+
+
+def _version(value: Any) -> int | str | None:
+    """Версии сервис отдаёт как есть: они нужны только для сравнения."""
+    if isinstance(value, bool):
+        return None
+    return value if isinstance(value, (int, str)) else None
+
+
+@dataclass
+class CursorPage(Generic[T]):
+    """Страница сервиса чатов: элементы и курсор на следующую порцию."""
+
+    items: list[T] = field(default_factory=list)
+    next_cursor: str | None = None
+
+    @property
+    def has_next_page(self) -> bool:
+        return self.next_cursor is not None
+
+    def __iter__(self) -> Any:
+        return iter(self.items)
+
+    def __len__(self) -> int:
+        return len(self.items)
+
+    def __bool__(self) -> bool:
+        return bool(self.items)
+
+
+@dataclass
+class ChatUnread:
+    """Непрочитанное в одном чате."""
+
+    count: int = 0
+    version: int | str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ChatUnread:
+        return cls(count=to_int(data.get("count"), 0) or 0, version=_version(data.get("version")))
+
+
+@dataclass
+class ChatsUnreadSummary:
+    """Сколько чатов с непрочитанным — счётчик в шапке сайта."""
+
+    chats_with_unread: int = 0
+    version: int | str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ChatsUnreadSummary:
+        return cls(
+            chats_with_unread=to_int(data.get("chatsWithUnread"), 0) or 0,
+            version=_version(data.get("version")),
+        )
+
+
+@dataclass
+class ChatAttachment:
+    """Вложение сообщения в сервисе чатов."""
+
+    file_id: str | None = None
+    kind: str | None = None
+    position: int | None = None
+    url: str | None = None
+    preview_url: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ChatAttachment:
+        return cls(
+            file_id=data.get("fileId"),
+            kind=data.get("kind"),
+            position=to_int(data.get("position")),
+            url=data.get("url"),
+            preview_url=data.get("previewUrl"),
+            raw=data,
+        )
+
+
+@dataclass
+class ChatServiceMessage:
+    """Сообщение, как его отдаёт сервис чатов.
+
+    В отличие от GraphQL здесь нет вложенных профилей: автор, сделка и
+    товар приходят идентификаторами, а карточки к ним догружает
+    `acc.chat_service.cards`.
+    """
+
+    id: str
+    chat_id: str | None = None
+    text: str | None = None
+    author_id: str | None = None
+    event: ChatMessageEvent | None = None
+    event_by_user_id: str | None = None
+    event_to_user_id: str | None = None
+    template_code: str | None = None
+    refs: dict[str, Any] = field(default_factory=dict)
+    attachments: list[ChatAttachment] = field(default_factory=list)
+    buttons: list[ChatMessageButton] = field(default_factory=list)
+    pl_token_amount: int | None = None
+    is_read: bool = False
+    is_auto_response: bool = False
+    is_bulk_messaging: bool = False
+    reply_to_id: str | None = None
+    moderator_id: str | None = None
+    version: int | str | None = None
+    created_at: datetime | None = None
+    deleted_at: datetime | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def is_system(self) -> bool:
+        """Системное сообщение: событие площадки, а не текст от человека."""
+        return self.event is not None or self.author_id is None
+
+    @property
+    def is_deleted(self) -> bool:
+        return self.deleted_at is not None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], chat_id: str | None = None) -> ChatServiceMessage:
+        author = data.get("author")
+        refs = data.get("refs")
+        return cls(
+            id=str(data.get("id", "")),
+            chat_id=data.get("chatId") or chat_id,
+            text=data.get("text"),
+            author_id=author.get("id") if isinstance(author, dict) else None,
+            event=_enum(ChatMessageEvent, data.get("event")),
+            event_by_user_id=data.get("eventByUserId"),
+            event_to_user_id=data.get("eventToUserId"),
+            template_code=data.get("templateCode"),
+            refs=dict(refs) if isinstance(refs, dict) else {},
+            attachments=_list(ChatAttachment, data.get("attachments")),
+            buttons=_list(ChatMessageButton, data.get("buttons")),
+            pl_token_amount=to_int(data.get("plTokenAmount")),
+            is_read=bool(data.get("isRead")),
+            is_auto_response=bool(data.get("isAutoResponse")),
+            is_bulk_messaging=bool(data.get("isBulkMessaging")),
+            reply_to_id=data.get("replyToId"),
+            moderator_id=data.get("moderatorId"),
+            version=_version(data.get("version")),
+            created_at=parse_datetime(data.get("createdAt")),
+            deleted_at=parse_datetime(data.get("deletedAt")),
+            raw=data,
+        )
+
+
+@dataclass
+class ChatServiceChat:
+    """Чат, как его отдаёт сервис чатов.
+
+    Участники приходят идентификаторами. Состояние прочтения
+    (`my_last_read_message_id`, `others_read_up_to_message_id`) и
+    `viewer_is_participant` заполнены только в ответе на запрос одного
+    чата, `last_message` — только в списке и в событиях.
+    """
+
+    id: str
+    type: ChatType | None = None
+    owner_user_id: str | None = None
+    participant_ids: list[str] = field(default_factory=list)
+    last_message: ChatServiceMessage | None = None
+    last_activity_at: datetime | None = None
+    unread: ChatUnread | None = None
+    viewer_is_participant: bool | None = None
+    my_last_read_message_id: str | None = None
+    others_read_up_to_message_id: str | None = None
+    preview_version: int | str | None = None
+    participants_version: int | str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def url(self) -> str:
+        return f"https://playerok.com/chats/{self.id}"
+
+    @property
+    def unread_count(self) -> int:
+        return self.unread.count if self.unread else 0
+
+    def companion_id(self, my_id: str) -> str | None:
+        """Идентификатор собеседника в личном диалоге."""
+        mine = my_id.lower()
+        for participant in self.participant_ids:
+            if participant.lower() != mine:
+                return participant
+        return None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], chat_id: str | None = None) -> ChatServiceChat:
+        resolved = str(data.get("id") or chat_id or "")
+        last, unread = data.get("lastMessage"), data.get("unread")
+        read_state = data.get("readState")
+        if not isinstance(read_state, dict):
+            read_state = {}
+        participants = data.get("participantIds")
+        return cls(
+            id=resolved,
+            type=_enum(ChatType, data.get("type")),
+            owner_user_id=data.get("ownerUserId"),
+            participant_ids=[str(item) for item in participants]
+            if isinstance(participants, list)
+            else [],
+            last_message=ChatServiceMessage.from_dict(last, resolved or None)
+            if isinstance(last, dict)
+            else None,
+            last_activity_at=parse_datetime(data.get("lastActivityAt")),
+            unread=ChatUnread.from_dict(unread) if isinstance(unread, dict) else None,
+            viewer_is_participant=data.get("viewerIsParticipant"),
+            my_last_read_message_id=read_state.get("myLastReadMessageId"),
+            others_read_up_to_message_id=read_state.get("othersReadUpToMessageId"),
+            preview_version=_version(data.get("previewVersion")),
+            participants_version=_version(data.get("participantsVersion")),
+            raw=data,
+        )
+
+
+@dataclass
+class ChatCards:
+    """Карточки к чатам и сообщениям: всё, на что те ссылаются по id.
+
+    Профили разобраны в `users`, остальное лежит словарями «id → объект»
+    в том виде, в каком пришло.
+    """
+
+    users: dict[str, UserProfile] = field(default_factory=dict)
+    chats: dict[str, dict[str, Any]] = field(default_factory=dict)
+    deals: dict[str, dict[str, Any]] = field(default_factory=dict)
+    deal_data: dict[str, Any] = field(default_factory=dict)
+    messages: dict[str, Any] = field(default_factory=dict)
+    games: dict[str, dict[str, Any]] = field(default_factory=dict)
+    items: dict[str, dict[str, Any]] = field(default_factory=dict)
+    transactions: dict[str, dict[str, Any]] = field(default_factory=dict)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ChatCards:
+        def section(key: str) -> dict[str, Any]:
+            value = data.get(key)
+            return dict(value) if isinstance(value, dict) else {}
+
+        def objects(key: str) -> dict[str, dict[str, Any]]:
+            return {k: v for k, v in section(key).items() if isinstance(v, dict)}
+
+        return cls(
+            users={key: UserProfile.from_dict(value) for key, value in objects("users").items()},
+            chats=objects("chats"),
+            deals=objects("deals"),
+            deal_data=section("dealData"),
+            messages=section("messages"),
+            games=objects("games"),
+            items=objects("items"),
+            transactions=objects("transactions"),
             raw=data,
         )
 

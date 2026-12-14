@@ -42,6 +42,13 @@
    :members:
 ```
 
+## Сервис чатов
+
+```{eval-rst}
+.. automodule:: PlayerokAPI.methods.chat_service
+   :members:
+```
+
 ## Сделки
 
 ```{eval-rst}

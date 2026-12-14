@@ -44,8 +44,10 @@ REST-first гибрид. Где у площадки есть REST — идём �
 | REST      | `https://sapi.playerok.com`                | новый сервис авторизации `/auth/v1/...`: вход, пара cookie `access`/`refresh`, профиль, 2FA |
 | REST      | `https://api.playerok.com`                 | клиентский каталог, `/v1/catalog/items/top`, `/v1/catalog/items/official` |
 | REST      | `https://steam.playerok.com/rest-api`      | сервис Steam, `/steam/deposit-limits`                 |
+| REST      | `https://api.playerok.com/chat/v1`         | сервис чатов, только чтение: чаты, сообщения, счётчик, токен Centrifugo; Bearer. Тестовая интеграция: контракт снят с бандла, вживую не сверен |
 | GraphQL   | `https://playerok.com/graphql`             | товары, чаты, сделки, отзывы, транзакции             |
 | WS        | `wss://ws.playerok.com/graphql`            | подписки, подпротокол `graphql-transport-ws`         |
+| WS        | `wss://ws.playerok.com/connection/websocket` | Centrifugo сервиса чатов, канал `chats:user#<id>` |
 
 Авторизация — одна cookie `token`. Тот же токен уходит в BFF как Bearer.
 Адрес WebSocket берётся из feature-флага `ws-url`
