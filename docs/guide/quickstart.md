@@ -8,39 +8,30 @@ pip install PlayerokAPI
 
 Python 3.10 и новее.
 
-## Токен
+## Вход по почте
 
-Единственный секрет — cookie `token`, которую выдаёт веб-сессия Playerok.
-Проще всего взять её в браузере: DevTools → Application → Cookies →
-`https://playerok.com` → значение `token`.
+Создайте `Account()` и запросите код через `acc.auth_service`. Если на аккаунте
+включён второй фактор, понадобится также код из приложения. Библиотека сохранит
+сессию в этом экземпляре `Account`. Подробнее в разделе {doc}`auth`.
 
-Тот же токен библиотека сама подставляет и в cookie, и в заголовок
-`Authorization` для BFF — разбираться, куда что идёт, не нужно.
-
-:::{tip}
-Храните токен в переменной окружения, а не в коде. Токен даёт полный
-доступ к аккаунту, включая вывод средств.
-:::
-
-```python
-import os
-from PlayerokAPI import Account
-
-acc = Account(token=os.environ["PLAYEROK_TOKEN"])
-```
-
-## Контекстный менеджер
-
-`Account` держит HTTP-пул и, если вы слушаете события, WebSocket-соединение.
-Закрывать их нужно явно — для этого есть `async with`:
+`async with` закрывает HTTP-клиент и соединение WebSocket при завершении работы.
 
 ```python
 import asyncio
+from getpass import getpass
+
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account(token="...") as acc:
+    async with Account() as acc:
+        email = input("Почта Playerok > ").strip()
+        await acc.auth_service.send_otp(email)
+        code = getpass("Код из письма > ").strip()
+        result = await acc.auth_service.confirm_otp(email, code)
+        if result.requires_two_factor:
+            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
+
         me = await acc.get_me()
         print(me.username)
 
@@ -69,7 +60,6 @@ async with Account() as acc:
 
 ```python
 acc = Account(
-    token="...",
     timeout=20.0,  # таймаут одного запроса
     retries=3,  # повторы на сетевых сбоях, 429 и 5xx
     rate_limit=(5, 1.0),  # не больше 5 запросов в секунду

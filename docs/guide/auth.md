@@ -1,102 +1,84 @@
 # Авторизация и профиль
 
-## Готовый токен
+## Вход через auth_service
 
-Обычный путь — взять cookie `token` из браузера и отдать её клиенту:
-
-```python
-acc = Account(token=os.environ["PLAYEROK_TOKEN"])
-```
-
-Токен можно заменить на лету, например после перелогина:
+С версии 0.4.0 вход по почте и подтверждение второго фактора проходят
+через `acc.auth_service`. Следующий пример запрашивает коды в терминале
+и показывает имя пользователя.
 
 ```python
-acc.token = новый_токен
+import asyncio
+from getpass import getpass
+
+from PlayerokAPI import Account
+
+
+async def main() -> None:
+    async with Account() as acc:
+        email = input("Почта Playerok > ").strip()
+        await acc.auth_service.send_otp(email)
+        code = getpass("Код из письма > ").strip()
+        result = await acc.auth_service.confirm_otp(email, code)
+        if result.requires_two_factor:
+            totp = getpass("Код 2FA > ").strip()
+            await acc.auth_service.confirm_second_factor(result, totp)
+
+        me = await acc.auth_service.me()
+        print(me.username)
+
+
+asyncio.run(main())
 ```
 
-Кэш профиля при этом сбрасывается.
+{meth}`~PlayerokAPI.methods.session.AuthServiceMethods.confirm_otp` возвращает
+{class}`~PlayerokAPI.methods.session.OtpResult`. Если `requires_two_factor`
+равно `True`, передайте этот результат и код из приложения
+в `confirm_second_factor`. Метод вернёт {class}`~PlayerokAPI.methods.session.SessionInfo`.
 
-## Вход по коду на почту
+После входа используйте тот же объект `Account` для запросов к профилю, чатам,
+сделкам и для прослушивания событий. Храните коды и cookie в тайне.
 
-Если хочется получить токен из кода, площадка присылает одноразовый код
-на e-mail.
+## Продление и выход
 
-```python
-async with Account() as acc:
-    await acc.auth.send_otp("mail@example.com")
-    result = await acc.auth.confirm_otp("mail@example.com", "123456")
-
-    if result.requires_two_factor:
-        acc.token = await acc.auth.confirm_second_factor(result, "654321")
-
-    print(acc.token)
-```
-
-{meth}`~PlayerokAPI.methods.auth.AuthMethods.confirm_otp` возвращает
-{class}`~PlayerokAPI.methods.auth.OtpResult`. Если двухфакторная
-аутентификация выключена, токен уже проставлен в клиент — второй шаг
-не нужен.
-
-`confirm_second_factor` принимает и результат целиком, и голый токен
-сессии из `result.second_factor_token`.
-
-## Выход
-
-```python
-await acc.auth.logout()
-```
-
-Сессия на стороне площадки закрывается, токен в клиенте очищается.
-
-## Новый сервис авторизации
-
-Площадка переводит вход и профиль на отдельный сервис
-`sapi.playerok.com/auth/v1`. Сессия там — пара cookie `access` и `refresh`,
-в переходном режиме вместе с ними выдаётся и привычная `token`. Тот же
-путь входа доступен через `acc.auth_service`:
-
-```python
-async with Account() as acc:
-    await acc.auth_service.send_otp("mail@example.com")
-    result = await acc.auth_service.confirm_otp("mail@example.com", "123456")
-    if result.requires_two_factor:
-        await acc.auth_service.confirm_second_factor(result, "654321")
-    print(acc.token)
-```
-
-Пара cookie живёт в клиенте и уходит на все поддомены сама. Продлить её,
-не входя заново:
+Для продления сессии по cookie `refresh` вызовите следующий метод.
 
 ```python
 session = await acc.auth_service.refresh()
 if session is None:
-    ...  # продлевать нечего, нужен новый вход
+    print("Войдите по почте заново")
 else:
     print(session.access_expires_at)
 ```
 
-Профиль, привязки и 2FA на том же сервисе:
+Сервис выдаёт cookie `access` и `refresh`. При наличии отдельной cookie `token`
+клиент использует её для запросов с Bearer. Иначе он обновляет Bearer при смене
+`access`. Вручную присваивать результат продления свойству `acc.token` не нужно.
+
+Для завершения сессии на сервере и очистки её cookie вызовите
+`await acc.auth_service.logout()`. Выход из блока `async with` закрывает
+соединения клиента без запроса на выход.
+
+## Переход с 0.3.x
+
+Старые способы входа сохранены для совместимости и выдают `DeprecationWarning`.
+
+| Прежний интерфейс | Замена |
+|---|---|
+| `Account(token=...)` и запись в `acc.token` | `Account()` и вход по почте |
+| `acc.auth.send_otp`, `confirm_otp`, `logout` | Те же методы у `acc.auth_service` |
+| `acc.auth.confirm_second_factor` | `acc.auth_service.confirm_second_factor` сохраняет сессию и возвращает `SessionInfo`. Прежний метод возвращает строку |
+| Методы настройки 2FA в `acc.viewer` | Те же методы в `acc.auth_service`. Для `verify_two_factor_email_code` используйте `setup_two_factor` |
+
+Старые вызовы `acc.auth` уже направляются в новый сервис. Чтение
+`acc.token` и работа с публичным API через `Account()` не вызывают предупреждений.
+
+## Данные в сервисе авторизации
 
 ```python
-me = await acc.auth_service.me()  # AuthProfile: id, username, email, аватар
-await acc.auth_service.identities()  # список UserIdentity
-await acc.auth_service.set_username("newnick")
-
-file_id = await acc.auth_service.upload_path("avatar.png")
-await acc.auth_service.set_avatar(file_id)
-
-await acc.auth_service.request_two_factor_email_code()
-setup = await acc.auth_service.setup_two_factor("123456")
-await acc.auth_service.confirm_two_factor(setup["token"], "654321")
-await acc.auth_service.disable_two_factor()
-```
-
-Публичный профиль по имени и проверка имени работают без токена:
-
-```python
+me = await acc.auth_service.me()
+identities = await acc.auth_service.identities()
 seller = await acc.auth_service.get_user("seller")
 print(seller.username, seller.avatar_url, seller.created_at)
-await acc.auth_service.is_username_taken("newnick")
 ```
 
 ## Профиль
@@ -128,7 +110,7 @@ balance = await acc.get_balance()
 
 ```python
 await acc.viewer.config()  # настройки интерфейса
-await acc.viewer.bindings()  # привязанные способы входа
+await acc.auth_service.identities()  # привязанные способы входа
 await acc.viewer.notifications()  # состояние уведомлений
 await acc.viewer.chosen_card()  # карта для выплат
 ```
@@ -147,14 +129,14 @@ print(seller.rating, seller.testimonial_counter, seller.is_online)
 ## Имя пользователя
 
 ```python
-if not await acc.viewer.is_username_taken("newnick"):
+if not await acc.auth_service.is_username_taken("newnick"):
     await acc.viewer.register_username("newnick")
 ```
 
 Сменить имя уже зарегистрированному аккаунту:
 
 ```python
-await acc.viewer.update_profile(username="newnick")
+await acc.auth_service.set_username("newnick")
 ```
 
 ## Аватар
@@ -171,8 +153,8 @@ await acc.viewer.update_profile(remove_avatar=True)
 Либо загрузить файл в хранилище и привязать по идентификатору:
 
 ```python
-file_id = await acc.files.upload_path("avatar.png")
-await acc.viewer.set_avatar(file_id)
+file_id = await acc.auth_service.upload_path("avatar.png")
+await acc.auth_service.set_avatar(file_id)
 ```
 
 ## Лимиты аккаунта
@@ -187,16 +169,16 @@ max_items, max_deals = await acc.viewer.counter_limits()
 кодом из приложения-аутентификатора.
 
 ```python
-await acc.viewer.request_two_factor_email_code()
-response = await acc.viewer.verify_two_factor_email_code("123456")
-await acc.viewer.confirm_two_factor(response["token"], "654321")
+await acc.auth_service.request_two_factor_email_code()
+response = await acc.auth_service.setup_two_factor(getpass("Код из письма > ").strip())
+await acc.auth_service.confirm_two_factor(response["token"], getpass("Код 2FA > ").strip())
 ```
 
 Проверить состояние и выключить:
 
 ```python
-await acc.viewer.two_factor()
-await acc.viewer.disable_two_factor()
+await acc.auth_service.two_factor()
+await acc.auth_service.disable_two_factor()
 ```
 
 ## Уведомления

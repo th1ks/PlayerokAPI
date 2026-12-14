@@ -71,8 +71,8 @@ except GraphQLError as exc:
 Число попыток задаётся при создании клиента:
 
 ```python
-acc = Account(token="...", retries=5)
-acc = Account(token="...", retries=0)  # вообще без повторов
+acc = Account(retries=5)
+acc = Account(retries=0)  # вообще без повторов
 ```
 
 ## Проверки до запроса

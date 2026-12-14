@@ -14,8 +14,8 @@
 
 | Что | Адрес | Авторизация |
 |---|---|---|
-| REST сервиса | `https://api.playerok.com/chat/v1` | cookie `token` и `Authorization: Bearer` |
-| Карточки | `https://playerok.com/rest-api/public/chat-cards` | cookie `token` |
+| REST сервиса | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` из сессии `acc.auth_service` |
+| Карточки | `https://playerok.com/rest-api/public/chat-cards` | cookie сессии |
 | События | `wss://ws.playerok.com/connection/websocket` | короткоживущий токен подключения |
 
 Сервис только читает. Отправка сообщений, отметка о прочтении и закладки
