@@ -49,7 +49,9 @@ REST-first гибрид. Где у площадки есть REST — идём �
 | WS        | `wss://ws.playerok.com/graphql`            | подписки, подпротокол `graphql-transport-ws`         |
 | WS        | `wss://ws.playerok.com/connection/websocket` | Centrifugo сервиса чатов, канал `chats:user#<id>` |
 
-Авторизация — одна cookie `token`. Тот же токен уходит в BFF как Bearer.
+Вход по почте и 2FA идут через `acc.auth_service`. Клиент хранит cookie `access` и `refresh`.
+Для Bearer используется отдельная `token`, если сервис её выдал, иначе текущая `access`.
+С версии 0.4.0 `acc.auth` и ручной вход через `Account(token=...)` устарели.
 Адрес WebSocket берётся из feature-флага `ws-url`
 (`POST https://playerok.com/rest-api/feature-flags`).
 
