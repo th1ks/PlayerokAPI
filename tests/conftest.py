@@ -18,7 +18,7 @@ async def acc() -> AsyncIterator[Account]:
                 headers=[
                     ("set-cookie", "token=tok; Domain=.playerok.com; Path=/"),
                     ("set-cookie", "access=mock-access; Domain=.playerok.com; Path=/"),
-                    ("set-cookie", "refresh=mock-refresh; Domain=.playerok.com; Path=/"),
+                    ("set-cookie", "refresh=mock-refresh; Domain=.playerok.com; Path=/auth/v1"),
                 ],
             )
             await account.auth_service.confirm_otp("user@example.com", "123456")
