@@ -40,13 +40,6 @@ class FakeWebSocket:
         return None
 
 
-@pytest.fixture
-async def acc() -> Account:
-    account = Account(token="tok", retries=0)
-    yield account
-    await account.aclose()
-
-
 # --- документы подписок --------------------------------------------------
 
 
@@ -153,7 +146,7 @@ async def test_failing_handler_does_not_stop_the_others(acc: Account) -> None:
 
 
 async def test_listener_requires_token() -> None:
-    account = Account(token=None)
+    account = Account()
     try:
         listener = Listener(account, resolve_url=False)
         with pytest.raises(AuthRequiredError):
@@ -254,7 +247,7 @@ async def test_polling_replays_existing_when_asked(acc: Account) -> None:
 
 
 async def test_polling_requires_token() -> None:
-    account = Account(token=None)
+    account = Account()
     try:
         runner = PollingRunner(account)
         with pytest.raises(AuthRequiredError):

@@ -22,13 +22,6 @@ def sent(route: respx.Route, index: int = -1) -> dict[str, Any]:
     return json.loads(route.calls[index].request.content)
 
 
-@pytest.fixture
-async def acc() -> Account:
-    account = Account(token="tok", retries=0)
-    yield account
-    await account.aclose()
-
-
 # --- маска и показ данных ------------------------------------------------
 
 

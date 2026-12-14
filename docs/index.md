@@ -17,13 +17,22 @@ pip install PlayerokAPI
 
 ```python
 import asyncio
+from getpass import getpass
+
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account(token="ваш_token_из_cookie") as acc:
+    async with Account() as acc:
+        email = input("Почта Playerok > ").strip()
+        await acc.auth_service.send_otp(email)
+        code = getpass("Код из письма > ").strip()
+        result = await acc.auth_service.confirm_otp(email, code)
+        if result.requires_two_factor:
+            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
+
         me = await acc.get_me()
-        print(me.username, me.balance.available)
+        print(me.username)
 
 
 asyncio.run(main())

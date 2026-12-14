@@ -1,11 +1,4 @@
-"""Сервис авторизации нового поколения: `sapi.playerok.com/auth/v1`.
-
-Площадка переводит вход, профиль и двухфакторную аутентификацию с
-`rest-api/public` на отдельный сервис. Сессия здесь — пара cookie
-`access` и `refresh`; в переходном режиме вместе с ними выдаётся и
-привычная cookie `token`. Пара живёт в cookie-джаре клиента и уходит
-на все поддомены сама, `refresh()` продлевает её без повторного входа.
-"""
+"""Вход по e-mail, подтверждение 2FA и профиль через сервис авторизации Playerok."""
 
 from __future__ import annotations
 
@@ -17,20 +10,45 @@ from typing import Any
 
 import httpx
 
-from ..common.endpoints import TOKEN_COOKIE, Service
+from ..common.endpoints import ACCESS_COOKIE, REFRESH_COOKIE, TOKEN_COOKIE, Service
 from ..common.utils import drop_none, encode_multipart, parse_datetime
 from ..enums import UserRole
-from ..exceptions import PlayerokError, TokenError, UnauthorizedError
+from ..exceptions import PlayerokError, UnauthorizedError
 from ..transport.rest import RestTransport
 from ..types import UserIdentity
-from .auth import OtpResult
 
-__all__ = ["AuthProfile", "AuthServiceMethods", "SessionInfo"]
+__all__ = ["AuthProfile", "AuthServiceMethods", "OtpResult", "SessionInfo"]
 
-ACCESS_COOKIE = "access"
-REFRESH_COOKIE = "refresh"
 _ACCESS_EXPIRES_HEADER = "X-Auth-Access-Expires-At"
 _REFRESH_EXPIRES_HEADER = "X-Auth-Refresh-Expires-At"
+
+
+@dataclass
+class OtpResult:
+    """Результат OTP: готовый токен либо сессия для второго фактора."""
+
+    token: str | None = field(default=None, repr=False)
+    requires_two_factor: bool = False
+    #: Сессия второго фактора как её отдал сервер: строка либо объект.
+    second_factor_session: Any = field(default=None, repr=False)
+    raw: dict[str, Any] = field(default_factory=dict, repr=False)
+
+    @property
+    def second_factor_token(self) -> str | None:
+        """Токен сессии 2FA для `confirm_second_factor`.
+
+        Форму поля площадка не документирует, поэтому поддержаны оба
+        варианта: голая строка и объект с токеном внутри.
+        """
+        session = self.second_factor_session
+        if isinstance(session, str):
+            return session or None
+        if isinstance(session, dict):
+            for key in ("token", "sessionToken", "secondFactorSession", "id"):
+                value = session.get(key)
+                if isinstance(value, str) and value:
+                    return value
+        return None
 
 
 @dataclass
@@ -87,9 +105,8 @@ class AuthProfile:
 class AuthServiceMethods:
     """Вход, сессия, профиль и 2FA через `sapi.playerok.com`.
 
-    Старый путь через `rest-api/public` остаётся в `acc.auth`; этот
-    модуль повторяет его на новом сервисе и добавляет то, чего там
-    не было: продление сессии и список привязанных способов входа.
+    Клиент сохраняет сессию после подтверждения входа. Для её продления
+    вызовите ``refresh()``, для завершения на сервере — ``logout()``.
     """
 
     def __init__(self, rest: RestTransport) -> None:
@@ -146,13 +163,12 @@ class AuthServiceMethods:
             )
         except UnauthorizedError:
             return None
-        return self._save_session(response, keep_token=True)
+        return self._save_session(response, refresh=True)
 
     async def logout(self) -> None:
         """Закрыть сессию на сервере и забыть локальные cookie."""
         await self._rest.post(Service.AUTH, "/auth/v1/auth/logout", auth=True)
         self._rest.http.token = None
-        self._forget_pair()
 
     # --- профиль -------------------------------------------------------------
 
@@ -247,9 +263,11 @@ class AuthServiceMethods:
             auth=True,
         )
 
-    async def disable_two_factor(self) -> None:
+    async def disable_two_factor(self, **body: Any) -> None:
         """Выключить 2FA."""
-        await self._rest.delete(Service.AUTH, "/auth/v1/viewer/two-factor", auth=True)
+        await self._rest.delete(
+            Service.AUTH, "/auth/v1/viewer/two-factor", auth=True, json=body or None
+        )
 
     # --- файлы ---------------------------------------------------------------
 
@@ -308,27 +326,10 @@ class AuthServiceMethods:
             raise PlayerokError("Неожиданный ответ сервиса авторизации") from exc
         return payload if isinstance(payload, dict) else {}, response
 
-    def _save_session(self, response: httpx.Response, *, keep_token: bool = False) -> SessionInfo:
-        """Запомнить сессию из cookie ответа.
-
-        `token` остаётся основным: его ждут BFF и GraphQL. Если сервер
-        выдал только пару `access`/`refresh`, в заголовок Authorization
-        уходит `access`, а сама пара живёт в cookie-джаре. При продлении
-        (`keep_token`) старый `token` не трогается, пока сервер не выдал новый.
-        """
+    def _save_session(self, response: httpx.Response, *, refresh: bool = False) -> SessionInfo:
         session = SessionInfo.from_response(response)
-        current = self._rest.http.token if keep_token else None
-        token = session.token or current or session.access_token
-        if not token:
-            raise TokenError("В ответе сервиса авторизации нет cookie сессии")
-        self._rest.http.token = token
+        self._rest.http._accept_session(response.cookies, refresh=refresh)
         return session
-
-    def _forget_pair(self) -> None:
-        jar = self._rest.http.client.cookies.jar
-        for cookie in list(jar):
-            if cookie.name in (ACCESS_COOKIE, REFRESH_COOKIE):
-                jar.clear(cookie.domain, cookie.path, cookie.name)
 
 
 def _dict(payload: Any, what: str) -> dict[str, Any]:

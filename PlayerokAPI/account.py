@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -54,6 +55,12 @@ class Account:
         headers: dict[str, str] | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        if token:
+            warnings.warn(
+                "Account(token=...) устарел с 0.4.0. Войдите по почте через acc.auth_service.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self.http = HttpTransport(
             token,
             user_agent=user_agent,
@@ -67,9 +74,9 @@ class Account:
         self.rest = RestTransport(self.http)
         self.graphql = GraphQLTransport(self.http)
         self.ws = WebSocketTransport(self.http)
-        self.auth = AuthMethods(self.rest)
         self.auth_service = AuthServiceMethods(self.rest)
-        self.viewer = ViewerMethods(self.rest, self.graphql)
+        self._auth = AuthMethods(self.rest, service=self.auth_service)
+        self.viewer = ViewerMethods(self.rest, self.graphql, auth_service=self.auth_service)
         self.games = GamesMethods(self.graphql, self.user_id)
         self.items = ItemsMethods(self.graphql, self.rest)
         self.chats = ChatsMethods(self.graphql)
@@ -89,11 +96,31 @@ class Account:
         self._me_token: str | None = None
 
     @property
+    def auth(self) -> AuthMethods:
+        """Совместимость с прежним интерфейсом входа.
+
+        .. deprecated:: 0.4.0
+           Для входа и выхода используйте ``acc.auth_service``.
+        """
+        warnings.warn(
+            "acc.auth устарел с 0.4.0. Используйте acc.auth_service.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self._auth
+
+    @property
     def token(self) -> str | None:
         return self.http.token
 
     @token.setter
     def token(self, value: str | None) -> None:
+        if value:
+            warnings.warn(
+                "Ручной вход через acc.token устарел с 0.4.0. Используйте acc.auth_service.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
         self.http.token = value
         self._me = None
         self._me_token = None
