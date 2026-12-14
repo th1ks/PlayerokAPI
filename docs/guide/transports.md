@@ -21,13 +21,15 @@ acc.ws  # WebSocketTransport — подписки
 |---|---|---|
 | `PUBLIC` | `https://playerok.com/rest-api/public` | cookie `token` |
 | `BFF` | `https://bff.playerok.com/rest-api/public` | `Authorization: Bearer` |
-| `AUTH` | `https://sapi.playerok.com` | cookie `token` |
+| `AUTH` | `https://sapi.playerok.com` | cookie `access` и `refresh` |
 | `CATALOG` | `https://api.playerok.com` | не требуется |
 | `STEAM` | `https://steam.playerok.com/rest-api` | не требуется |
+| `CHAT` | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` |
 
-Токен живёт в cookie-джаре на домене `.playerok.com`, поэтому уходит
-во все поддомены сразу. Для BFF он дополнительно кладётся в заголовок —
-этим занимается сам транспорт.
+После входа через `acc.auth_service` клиент хранит cookie в пределах
+доменов и путей, заданных сервером. Для BFF и сервиса чатов библиотека
+использует `token` в заголовке Bearer. Если выдана только пара `access` и
+`refresh`, в заголовок попадает действующий `access`.
 
 ## Свой REST-запрос
 
@@ -126,7 +128,7 @@ import httpx
 from PlayerokAPI import Account
 
 async with httpx.AsyncClient() as client:
-    acc = Account(token="...", client=client)
+    acc = Account(client=client)
     ...
 ```
 

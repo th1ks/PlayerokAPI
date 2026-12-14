@@ -9,18 +9,32 @@
 
 ```python
 import asyncio
+from getpass import getpass
+
 from PlayerokAPI import Account, EventType, MessageEvent
 
 
 async def main() -> None:
-    async with Account(token="...") as acc:
+    async with Account() as acc:
+        email = input("Почта Playerok > ").strip()
+        await acc.auth_service.send_otp(email)
+        code = getpass("Код из письма > ").strip()
+        result = await acc.auth_service.confirm_otp(email, code)
+        if result.requires_two_factor:
+            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
+
         me = await acc.get_me()
         listener = acc.listener(events=[EventType.NEW_MESSAGE])
 
         @listener.on(EventType.NEW_MESSAGE)
         async def on_message(event: MessageEvent) -> None:
             message = event.message
-            if message.is_system or message.author_id == me.id:
+            if (
+                not message
+                or not message.chat_id
+                or message.is_system
+                or message.author_id == me.id
+            ):
                 return
             await acc.send_message(message.chat_id, "Привет!")
 
@@ -143,3 +157,8 @@ runner.stop()  # поллинг
 ```
 
 `async with Account(...)` закрывает соединение подписок сам.
+
+## События сервиса чатов
+
+У нового сервиса чатов свой канал событий — Centrifugo. Интеграция пока
+тестовая и описана на странице {doc}`chat-service`.

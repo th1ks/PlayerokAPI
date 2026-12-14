@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 from ..common.endpoints import Service
@@ -10,6 +11,7 @@ from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport, RestTransport, Upload
 from ..types import BankCard, User, UserBalance, UserProfile
 from . import fields
+from .session import AuthServiceMethods
 
 __all__ = ["ViewerMethods"]
 
@@ -42,9 +44,16 @@ _COUNTER_LIMITS = "query CounterLimits { counterLimits { maxItemsCount maxDealsC
 
 
 class ViewerMethods:
-    def __init__(self, rest: RestTransport, graphql: GraphQLTransport) -> None:
+    def __init__(
+        self,
+        rest: RestTransport,
+        graphql: GraphQLTransport,
+        *,
+        auth_service: AuthServiceMethods | None = None,
+    ) -> None:
         self._rest = rest
         self._graphql = graphql
+        self._auth_service = auth_service if auth_service is not None else AuthServiceMethods(rest)
 
     async def get_me(self) -> User:
         """Получить профиль и доступный баланс."""
@@ -166,49 +175,38 @@ class ViewerMethods:
         payload = await self._rest.get(Service.BFF, "/viewer/chosen-card", auth=True)
         return BankCard.from_dict(payload) if isinstance(payload, dict) and payload else None
 
+    def _warn_two_factor(self, method: str, replacement: str | None = None) -> None:
+        warnings.warn(
+            f"acc.viewer.{method} устарел с 0.4.0. "
+            f"Используйте acc.auth_service.{replacement or method}.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+
     async def two_factor(self) -> Any:
-        """Включена ли двухфакторная аутентификация."""
-        return await self._rest.get(Service.BFF, "/viewer/two-factor", auth=True)
+        """Устарело. Используйте ``auth_service.two_factor()``."""
+        self._warn_two_factor("two_factor")
+        return await self._auth_service.two_factor()
 
     async def request_two_factor_email_code(self) -> Any:
-        """Шаг 1 включения 2FA: выслать код на почту."""
-        return await self._rest.post(
-            Service.PUBLIC,
-            "/viewer/two-factor/enable/request-email-code",
-            json={},
-            auth=True,
-        )
+        """Устарело. Используйте ``auth_service.request_two_factor_email_code()``."""
+        self._warn_two_factor("request_two_factor_email_code")
+        return await self._auth_service.request_two_factor_email_code()
 
     async def verify_two_factor_email_code(self, code: str) -> Any:
-        """Шаг 2: подтвердить код с почты. В ответе приходит токен для шага 3."""
-        if not code:
-            raise ValueError("Пустой код")
-        return await self._rest.post(
-            Service.PUBLIC,
-            "/viewer/two-factor/enable/verify-email-code",
-            json={"code": code},
-            auth=True,
-        )
+        """Устарело. Используйте ``auth_service.setup_two_factor(code)``."""
+        self._warn_two_factor("verify_two_factor_email_code", "setup_two_factor")
+        return await self._auth_service.setup_two_factor(code)
 
     async def confirm_two_factor(self, token: str, totp_code: str) -> Any:
-        """Шаг 3: подтвердить кодом из приложения-аутентификатора."""
-        if not token or not totp_code:
-            raise ValueError("Нужны token и totp_code")
-        return await self._rest.post(
-            Service.PUBLIC,
-            "/viewer/two-factor/enable/confirm",
-            json={"token": token, "totpCode": totp_code},
-            auth=True,
-        )
+        """Устарело. Используйте ``auth_service.confirm_two_factor(token, totp_code)``."""
+        self._warn_two_factor("confirm_two_factor")
+        return await self._auth_service.confirm_two_factor(token, totp_code)
 
     async def disable_two_factor(self, **body: Any) -> Any:
-        """Выключить 2FA."""
-        return await self._rest.post(
-            Service.PUBLIC,
-            "/viewer/two-factor/disable",
-            json=body or {},
-            auth=True,
-        )
+        """Устарело. Используйте ``auth_service.disable_two_factor()``."""
+        self._warn_two_factor("disable_two_factor")
+        return await self._auth_service.disable_two_factor(**body)
 
     async def set_funds_protection(self, active: bool, confirmation_code: str) -> bool:
         """Включить или выключить защиту средств.

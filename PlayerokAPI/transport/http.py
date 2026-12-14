@@ -10,8 +10,10 @@ from typing import Any
 import httpx
 
 from ..common.endpoints import (
+    ACCESS_COOKIE,
     COOKIE_DOMAIN,
     DEFAULT_USER_AGENT,
+    REFRESH_COOKIE,
     TOKEN_COOKIE,
     WEB_ORIGIN,
 )
@@ -19,6 +21,7 @@ from ..common.utils import RateLimiter, backoff_delays
 from ..exceptions import (
     NetworkError,
     RequestTimeoutError,
+    TokenError,
     error_for_status,
 )
 
@@ -33,9 +36,8 @@ _IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 class HttpTransport:
     """Тонкая обёртка над httpx: токен, ретраи, лимит частоты.
 
-    Токен живёт в cookie-джаре на домене `.playerok.com`, поэтому уходит
-    во все поддомены разом. Для BFF он дополнительно кладётся в заголовок
-    `Authorization` — этим занимается REST-транспорт.
+    Cookie сессии хранит httpx. Для запросов с Bearer доступен ``token``
+    или текущий ``access``, если сервер выдал только новую пару cookie.
     """
 
     def __init__(
@@ -71,26 +73,51 @@ class HttpTransport:
             proxy=proxy,
         )
         self._token: str | None = None
-        self.token = token
+        self._access: str | None = None
+        if token:
+            self.token = token
 
     # --- токен -----------------------------------------------------------
 
     @property
     def token(self) -> str | None:
-        return self._token
+        return self._token or self._access
 
     @token.setter
     def token(self, value: str | None) -> None:
+        if value and value == self.token:
+            return
+        self._clear_auth_cookies()
+        self._access = None
         self._token = value or None
-        jar = self._client.cookies.jar
-        for cookie in list(jar):
-            domain = cookie.domain.lstrip(".")
-            if cookie.name == TOKEN_COOKIE and (
-                domain == "playerok.com" or domain.endswith(".playerok.com")
-            ):
-                jar.clear(cookie.domain, cookie.path, cookie.name)
         if self._token:
             self._client.cookies.set(TOKEN_COOKIE, self._token, domain=COOKIE_DOMAIN)
+
+    def _clear_auth_cookies(self, *, keep: httpx.Cookies | None = None) -> None:
+        # При смене аккаунта оставляем только cookie нового входа с их исходной областью.
+        retained = {(c.domain, c.path, c.name) for c in keep.jar} if keep is not None else set()
+        jar = self._client.cookies.jar
+        for cookie in list(jar):
+            if cookie.name not in (TOKEN_COOKIE, ACCESS_COOKIE, REFRESH_COOKIE):
+                continue
+            domain = cookie.domain.lstrip(".")
+            key = (cookie.domain, cookie.path, cookie.name)
+            if (domain == "playerok.com" or domain.endswith(COOKIE_DOMAIN)) and key not in retained:
+                jar.clear(*key)
+
+    def _accept_session(self, cookies: httpx.Cookies, *, refresh: bool) -> None:
+        """Сохранить сессию, различая отдельный token и временный access."""
+        token = cookies.get(TOKEN_COOKIE)
+        access = cookies.get(ACCESS_COOKIE)
+        if not token and not access:
+            raise TokenError("В ответе сервиса авторизации нет cookie сессии")
+        if refresh:
+            token = token or self._token
+            access = access or self._access
+        else:
+            self._clear_auth_cookies(keep=cookies)
+        self._token = token
+        self._access = access
 
     @property
     def client(self) -> httpx.AsyncClient:

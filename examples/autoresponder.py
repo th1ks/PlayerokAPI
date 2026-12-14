@@ -8,9 +8,13 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
 
 from PlayerokAPI import Account, EventType, MessageEvent
+
+if __package__:
+    from .login import login
+else:
+    from login import login
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s")
 
@@ -22,9 +26,8 @@ REPLIES = {
 
 
 async def main() -> None:
-    token = os.environ["PLAYEROK_TOKEN"]
-
-    async with Account(token=token) as acc:
+    async with Account() as acc:
+        await login(acc)
         me = await acc.get_me()
         greeted: set[str] = set()
         listener = acc.listener(events=[EventType.NEW_MESSAGE])
