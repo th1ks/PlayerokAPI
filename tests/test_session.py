@@ -8,9 +8,11 @@ import httpx
 import pytest
 import respx
 
-from PlayerokAPI import Account
+from PlayerokAPI import Account, OtpResult
 from PlayerokAPI.common.endpoints import BASE_URLS, Service
 from PlayerokAPI.exceptions import AuthRequiredError, TokenError
+from PlayerokAPI.methods.auth import AuthMethods
+from PlayerokAPI.methods.auth import OtpResult as LegacyOtpResult
 
 SAPI = BASE_URLS[Service.AUTH]
 
@@ -160,7 +162,7 @@ async def test_public_profile_and_username_check_without_token() -> None:
 
 
 @respx.mock
-async def test_profile_identities_two_factor_and_avatar() -> None:
+async def test_profile_identities_two_factor_and_avatar(acc: Account) -> None:
     respx.get(f"{SAPI}/auth/v1/viewer/identities").mock(
         return_value=httpx.Response(
             200,
@@ -196,19 +198,18 @@ async def test_profile_identities_two_factor_and_avatar() -> None:
         return_value=httpx.Response(200, json={"avatarId": "f1", "avatarUrl": "https://x/a.jpg"})
     )
 
-    async with Account(token="tok") as acc:
-        identities = await acc.auth_service.identities()
-        assert identities[0].provider == "EMAIL" and identities[0].display_name == "a@b.cd"
-        assert await acc.auth_service.permissions() == ["enable.own_two_factor"]
-        assert (await acc.auth_service.two_factor())["status"] == "DISABLED"
-        await acc.auth_service.request_two_factor_email_code()
-        session = await acc.auth_service.setup_two_factor("123456")
-        assert session["token"] == "setup-1"
-        await acc.auth_service.confirm_two_factor(session["token"], "654321")
-        await acc.auth_service.disable_two_factor()
-        profile = await acc.auth_service.set_username("newnick")
-        assert profile is not None and profile.username == "newnick"
-        assert await acc.auth_service.set_avatar("f1") == "https://x/a.jpg"
+    identities = await acc.auth_service.identities()
+    assert identities[0].provider == "EMAIL" and identities[0].display_name == "a@b.cd"
+    assert await acc.auth_service.permissions() == ["enable.own_two_factor"]
+    assert (await acc.auth_service.two_factor())["status"] == "DISABLED"
+    await acc.auth_service.request_two_factor_email_code()
+    session = await acc.auth_service.setup_two_factor("123456")
+    assert session["token"] == "setup-1"
+    await acc.auth_service.confirm_two_factor(session["token"], "654321")
+    await acc.auth_service.disable_two_factor()
+    profile = await acc.auth_service.set_username("newnick")
+    assert profile is not None and profile.username == "newnick"
+    assert await acc.auth_service.set_avatar("f1") == "https://x/a.jpg"
 
     assert code.called and disable.called
     assert json.loads(setup.calls.last.request.content) == {"code": "123456"}
@@ -221,7 +222,7 @@ async def test_profile_identities_two_factor_and_avatar() -> None:
 
 
 @respx.mock
-async def test_upload_goes_through_sapi_slot_storage_and_confirm() -> None:
+async def test_upload_goes_through_sapi_slot_storage_and_confirm(acc: Account) -> None:
     slot = respx.post(f"{SAPI}/auth/v1/files/upload-url").mock(
         return_value=httpx.Response(
             200, json={"url": "storage.example.com/bucket", "fileId": "f9", "fields": {"key": "k"}}
@@ -234,12 +235,111 @@ async def test_upload_goes_through_sapi_slot_storage_and_confirm() -> None:
         return_value=httpx.Response(200, json={"id": "f9"})
     )
 
-    async with Account(token="tok") as acc:
-        assert await acc.auth_service.upload(b"png-bytes", "a.png") == "f9"
-        with pytest.raises(ValueError):
-            await acc.auth_service.upload(b"", "a.png")
+    assert await acc.auth_service.upload(b"png-bytes", "a.png") == "f9"
+    with pytest.raises(ValueError):
+        await acc.auth_service.upload(b"", "a.png")
 
     assert slot.called and confirm.called
     body = storage.calls.last.request.content
     assert b'name="key"' in body and b"png-bytes" in body
     assert body.index(b'name="key"') < body.index(b'name="file"')
+
+
+@respx.mock
+async def test_legacy_auth_delegates_to_sapi_and_keeps_old_result_types() -> None:
+    base = f"{SAPI}/auth/v1/auth"
+    send = respx.post(f"{base}/send-otp").respond(201)
+    respx.post(f"{base}/confirm-otp").respond(
+        200, json={"requiresTwoFactor": True, "secondFactorSession": "pending"}
+    )
+    second = respx.post(f"{base}/confirm-second-factor").respond(
+        204, headers={"set-cookie": "access=first; Domain=.playerok.com; Path=/"}
+    )
+    logout = respx.post(f"{base}/logout").respond(204)
+
+    async with Account() as acc:
+        with pytest.warns(DeprecationWarning, match="acc.auth_service") as caught:
+            old = acc.auth
+        assert caught[0].filename == __file__
+        await old.send_otp("user@example.com")
+        result = await old.confirm_otp("user@example.com", "123456")
+        assert LegacyOtpResult is OtpResult and isinstance(result, OtpResult)
+        assert result.requires_two_factor and acc.token is None
+        token = await old.confirm_second_factor(result, "654321")
+        assert token == acc.token == "first"
+        assert json.loads(second.calls.last.request.content)["token"] == "pending"
+        await old.logout()
+        assert acc.token is None
+        assert send.call_count == second.call_count == logout.call_count == 1
+
+
+@respx.mock
+async def test_legacy_methods_direct_import_uses_service() -> None:
+    respx.post(f"{SAPI}/auth/v1/auth/confirm-otp").respond(
+        204, headers={"set-cookie": "token=abc; Domain=.playerok.com; Path=/"}
+    )
+    async with Account() as acc:
+        with pytest.warns(DeprecationWarning, match="AuthServiceMethods"):
+            old = AuthMethods(acc.rest)
+        result = await old.confirm_otp("user@example.com", "123456")
+        assert result.token == acc.token == "abc"
+
+
+@respx.mock
+async def test_pair_only_refresh_updates_chat_and_logout_preserves_other_domains() -> None:
+    base = f"{SAPI}/auth/v1/auth"
+    respx.post(f"{base}/confirm-otp").respond(
+        204,
+        headers=[
+            ("set-cookie", "access=first; Domain=.playerok.com; Path=/"),
+            ("set-cookie", "refresh=refresh-1; Domain=.playerok.com; Path=/auth/v1"),
+        ],
+    )
+    refresh = respx.post(f"{base}/refresh").respond(
+        204, headers={"set-cookie": "access=second; Domain=.playerok.com; Path=/"}
+    )
+    chats = respx.get(f"{BASE_URLS[Service.CHAT]}/chats").respond(200, json={"items": []})
+    respx.post(f"{base}/logout").respond(204)
+    async with Account() as acc:
+        cookies = acc.http.client.cookies
+        cookies.set("refresh", "other-service", domain="example.com")
+        await acc.auth_service.confirm_otp("user@example.com", "123456")
+        await acc.chat_service.chats()
+        assert chats.calls.last.request.headers["Authorization"] == "Bearer first"
+        await acc.auth_service.refresh()
+        assert "refresh=refresh-1" in refresh.calls.last.request.headers["cookie"]
+        assert acc.token == "second"
+        await acc.chat_service.chats()
+        request = chats.calls.last.request
+        assert request.headers["Authorization"] == "Bearer second"
+        assert request.headers["cookie"] == "access=second"
+        await acc.auth_service.logout()
+        assert acc.token is None
+        assert cookies.get("refresh", domain="example.com") == "other-service"
+        assert not any(c.domain.endswith("playerok.com") for c in cookies.jar)
+        with pytest.raises(AuthRequiredError):
+            await acc.chat_service.chats()
+
+
+@respx.mock
+async def test_new_login_drops_previous_refresh_cookie(acc: Account) -> None:
+    respx.post(f"{SAPI}/auth/v1/auth/confirm-otp").respond(
+        204, headers={"set-cookie": "access=other; Domain=.playerok.com; Path=/"}
+    )
+    await acc.auth_service.confirm_otp("other@example.com", "123456")
+    assert acc.token == "other"
+    assert {c.name for c in acc.http.client.cookies.jar} == {"access"}
+
+
+async def test_manual_login_warns_without_showing_credentials() -> None:
+    with pytest.warns(DeprecationWarning, match="auth_service") as caught:
+        account = Account("secret-example")
+    assert caught[0].filename == __file__
+    assert "secret-example" not in str(caught[0].message)
+    async with account as acc:
+        assert acc.token == "secret-example"
+        with pytest.warns(DeprecationWarning, match="auth_service"):
+            acc.token = "other"
+        assert acc.token == "other"
+        acc.token = None
+        assert acc.token is None

@@ -175,24 +175,23 @@ async def test_item_search_and_detail_parse_models() -> None:
 
 
 @respx.mock
-async def test_create_upload_and_discontinue_use_correct_transports() -> None:
+async def test_create_upload_and_discontinue_use_correct_transports(acc: Account) -> None:
     create = respx.post(GRAPHQL_URL).mock(
         return_value=httpx.Response(200, json={"data": {"createItem": {"id": "i1"}}})
     )
     discontinue = respx.post(f"{BASE_URLS[Service.PUBLIC]}/item/i1/discontinue").mock(
         return_value=httpx.Response(200, json={})
     )
-    async with Account(token="tok") as account:
-        item = await account.items.create(
-            game_category_id="c1",
-            name="Robux",
-            description="Описание",
-            price=100,
-            fields={"comment": "Автовыдача"},
-            attachments=[Upload(b"image-bytes", "a.png", "image/png")],
-        )
-        assert item.id == "i1"
-        await account.items.discontinue(item.id)
+    item = await acc.items.create(
+        game_category_id="c1",
+        name="Robux",
+        description="Описание",
+        price=100,
+        fields={"comment": "Автовыдача"},
+        attachments=[Upload(b"image-bytes", "a.png", "image/png")],
+    )
+    assert item.id == "i1"
+    await acc.items.discontinue(item.id)
 
     body = create.calls.last.request.content
     assert b'"gameCategoryId": "c1"' in body
@@ -202,19 +201,14 @@ async def test_create_upload_and_discontinue_use_correct_transports() -> None:
 
 
 @respx.mock
-async def test_publish_and_promote_send_required_input() -> None:
+async def test_publish_and_promote_send_required_input(acc: Account) -> None:
     route = respx.post(GRAPHQL_URL)
     route.side_effect = [
         httpx.Response(200, json={"data": {"publishItem": {"id": "i1"}}}),
         httpx.Response(200, json={"data": {"increaseItemPriorityStatus": {"id": "i1"}}}),
     ]
-    async with Account(token="tok") as account:
-        await account.items.publish(
-            "i1", priority_statuses=["priority-1"], transaction_provider_id="LOCAL"
-        )
-        await account.items.promote(
-            "i1", priority_statuses=["priority-2"], transaction_provider_id="LOCAL"
-        )
+    await acc.items.publish("i1", priority_statuses=["priority-1"], transaction_provider_id="LOCAL")
+    await acc.items.promote("i1", priority_statuses=["priority-2"], transaction_provider_id="LOCAL")
 
     first = json.loads(route.calls[0].request.content)
     second = json.loads(route.calls[1].request.content)
@@ -259,10 +253,9 @@ def _statuses_response() -> httpx.Response:
 
 
 @respx.mock
-async def test_priority_statuses() -> None:
+async def test_priority_statuses(acc: Account) -> None:
     route = respx.post(GRAPHQL_URL).mock(return_value=_statuses_response())
-    async with Account(token="tok") as account:
-        statuses = await account.items.priority_statuses(1000)
+    statuses = await acc.items.priority_statuses(1000)
 
     assert [s.type for s in statuses] == [ItemPriority.PREMIUM, ItemPriority.DEFAULT]
     assert statuses[0].price == 49
@@ -271,14 +264,13 @@ async def test_priority_statuses() -> None:
     assert json.loads(route.calls.last.request.content)["variables"] == {"price": 1000}
 
 
-async def test_priority_statuses_rejects_negative_price() -> None:
-    async with Account(token="tok") as account:
-        with pytest.raises(ValueError):
-            await account.items.priority_statuses(-1)
+async def test_priority_statuses_rejects_negative_price(acc: Account) -> None:
+    with pytest.raises(ValueError):
+        await acc.items.priority_statuses(-1)
 
 
 @respx.mock
-async def test_publish_picks_free_tier_by_default() -> None:
+async def test_publish_picks_free_tier_by_default(acc: Account) -> None:
     route = respx.post(GRAPHQL_URL)
     route.side_effect = [
         httpx.Response(200, json={"data": {"item": {"id": "i1", "price": 1000}}}),
@@ -286,8 +278,7 @@ async def test_publish_picks_free_tier_by_default() -> None:
         httpx.Response(200, json={"data": {"publishItem": {"id": "i1", "status": "APPROVED"}}}),
     ]
 
-    async with Account(token="tok") as account:
-        item = await account.items.publish("i1")
+    item = await acc.items.publish("i1")
 
     assert item.id == "i1"
     published = json.loads(route.calls[2].request.content)["variables"]["input"]
@@ -296,15 +287,12 @@ async def test_publish_picks_free_tier_by_default() -> None:
 
 
 @respx.mock
-async def test_publish_with_explicit_paid_tier_skips_lookup() -> None:
+async def test_publish_with_explicit_paid_tier_skips_lookup(acc: Account) -> None:
     route = respx.post(GRAPHQL_URL).mock(
         return_value=httpx.Response(200, json={"data": {"publishItem": {"id": "i1"}}})
     )
 
-    async with Account(token="tok") as account:
-        await account.items.publish(
-            "i1", priority_statuses=["prem-1"], transaction_provider_id="SBP"
-        )
+    await acc.items.publish("i1", priority_statuses=["prem-1"], transaction_provider_id="SBP")
 
     assert route.call_count == 1
     published = json.loads(route.calls.last.request.content)["variables"]["input"]
@@ -313,7 +301,7 @@ async def test_publish_with_explicit_paid_tier_skips_lookup() -> None:
 
 
 @respx.mock
-async def test_publish_without_free_tier_raises() -> None:
+async def test_publish_without_free_tier_raises(acc: Account) -> None:
     route = respx.post(GRAPHQL_URL)
     route.side_effect = [
         httpx.Response(200, json={"data": {"item": {"id": "i1", "price": 1000}}}),
@@ -329,6 +317,5 @@ async def test_publish_without_free_tier_raises() -> None:
         ),
     ]
 
-    async with Account(token="tok") as account:
-        with pytest.raises(PlayerokError):
-            await account.items.publish("i1")
+    with pytest.raises(PlayerokError):
+        await acc.items.publish("i1")

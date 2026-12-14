@@ -37,13 +37,6 @@ MESSAGE = {
 }
 
 
-@pytest.fixture
-async def acc() -> AsyncIterator[Account]:
-    account = Account(token="tok", retries=0)
-    yield account
-    await account.aclose()
-
-
 # --- REST ----------------------------------------------------------------
 
 

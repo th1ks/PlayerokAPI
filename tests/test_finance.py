@@ -13,13 +13,6 @@ PUBLIC = BASE_URLS[Service.PUBLIC]
 BFF = BASE_URLS[Service.BFF]
 
 
-@pytest.fixture
-async def acc() -> Account:
-    account = Account(token="tok", retries=0)
-    yield account
-    await account.aclose()
-
-
 # --- файлы ---------------------------------------------------------------
 
 
@@ -82,7 +75,7 @@ async def test_cashback_config(acc: Account) -> None:
 
 @respx.mock
 async def test_promo_code_requires_token() -> None:
-    account = Account(token=None)
+    account = Account()
     try:
         with pytest.raises(AuthRequiredError):
             await account.pl_tokens.apply_promo_code("ABC")

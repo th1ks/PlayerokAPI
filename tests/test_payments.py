@@ -19,13 +19,7 @@ from PlayerokAPI.exceptions import PlayerokError
 
 BFF = BASE_URLS[Service.BFF]
 PUBLIC = BASE_URLS[Service.PUBLIC]
-
-
-@pytest.fixture
-async def acc() -> Account:
-    account = Account(token="tok", retries=0)
-    yield account
-    await account.aclose()
+AUTH_2FA = BASE_URLS[Service.AUTH] + "/auth/v1/viewer/two-factor"
 
 
 def gql(data: dict[str, Any]) -> httpx.Response:
@@ -243,19 +237,20 @@ async def test_viewer_chosen_card_absent(acc: Account) -> None:
 
 @respx.mock
 async def test_two_factor_flow(acc: Account) -> None:
-    request = respx.post(f"{PUBLIC}/viewer/two-factor/enable/request-email-code").mock(
+    request = respx.post(f"{AUTH_2FA}/email-code").mock(
         return_value=httpx.Response(200, json={"sent": True})
     )
-    verify = respx.post(f"{PUBLIC}/viewer/two-factor/enable/verify-email-code").mock(
+    verify = respx.post(f"{AUTH_2FA}/setup").mock(
         return_value=httpx.Response(200, json={"token": "t-1"})
     )
-    confirm = respx.post(f"{PUBLIC}/viewer/two-factor/enable/confirm").mock(
-        return_value=httpx.Response(200, json={"enabled": True})
-    )
+    confirm = respx.put(AUTH_2FA).mock(return_value=httpx.Response(200, json={"enabled": True}))
 
-    await acc.viewer.request_two_factor_email_code()
-    token = (await acc.viewer.verify_two_factor_email_code("123456"))["token"]
-    await acc.viewer.confirm_two_factor(token, "654321")
+    with pytest.warns(DeprecationWarning, match="auth_service.request_two_factor_email_code"):
+        await acc.viewer.request_two_factor_email_code()
+    with pytest.warns(DeprecationWarning, match="auth_service.setup_two_factor"):
+        token = (await acc.viewer.verify_two_factor_email_code("123456"))["token"]
+    with pytest.warns(DeprecationWarning, match="auth_service.confirm_two_factor"):
+        await acc.viewer.confirm_two_factor(token, "654321")
 
     assert request.called
     assert json.loads(verify.calls.last.request.content) == {"code": "123456"}
@@ -265,11 +260,22 @@ async def test_two_factor_flow(acc: Account) -> None:
     }
 
 
+@respx.mock
+async def test_legacy_viewer_two_factor_status_and_disable(acc: Account) -> None:
+    respx.get(AUTH_2FA).respond(200, json={"status": "ENABLED"})
+    disable = respx.delete(AUTH_2FA).respond(204)
+    with pytest.warns(DeprecationWarning, match="auth_service.two_factor"):
+        assert (await acc.viewer.two_factor())["status"] == "ENABLED"
+    with pytest.warns(DeprecationWarning, match="auth_service.disable_two_factor"):
+        await acc.viewer.disable_two_factor(code="123456")
+    assert json.loads(disable.calls.last.request.content) == {"code": "123456"}
+
+
 async def test_two_factor_validates_input(acc: Account) -> None:
     with pytest.raises(ValueError):
-        await acc.viewer.verify_two_factor_email_code("")
+        await acc.auth_service.setup_two_factor("")
     with pytest.raises(ValueError):
-        await acc.viewer.confirm_two_factor("t", "")
+        await acc.auth_service.confirm_two_factor("t", "")
 
 
 # --- проблемы по сделке --------------------------------------------------

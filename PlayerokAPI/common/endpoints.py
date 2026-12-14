@@ -8,6 +8,7 @@ from __future__ import annotations
 from enum import Enum
 
 __all__ = [
+    "ACCESS_COOKIE",
     "BASE_URLS",
     "BEARER_SERVICES",
     "CHAT_WS_URL",
@@ -15,6 +16,7 @@ __all__ = [
     "DEFAULT_USER_AGENT",
     "FEATURE_FLAGS_URL",
     "GRAPHQL_URL",
+    "REFRESH_COOKIE",
     "TOKEN_COOKIE",
     "WEB_ORIGIN",
     "WS_FALLBACK_URL",
@@ -25,6 +27,8 @@ __all__ = [
 WEB_ORIGIN = "https://playerok.com"
 COOKIE_DOMAIN = ".playerok.com"
 TOKEN_COOKIE = "token"
+ACCESS_COOKIE = "access"
+REFRESH_COOKIE = "refresh"
 
 GRAPHQL_URL = f"{WEB_ORIGIN}/graphql"
 

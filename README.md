@@ -27,13 +27,22 @@ pip install PlayerokAPI
 
 ```python
 import asyncio
+from getpass import getpass
+
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account(token="ваш_token_из_cookie") as acc:
+    async with Account() as acc:
+        email = input("Почта Playerok > ").strip()
+        await acc.auth_service.send_otp(email)
+        code = getpass("Код из письма > ").strip()
+        result = await acc.auth_service.confirm_otp(email, code)
+        if result.requires_two_factor:
+            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
+
         me = await acc.get_me()
-        print(me.username, me.balance.available)
+        print(me.username, me.balance.available if me.balance else None)
 
         chats = await acc.chats.search(filter={"unread": True}, first=10)
         for chat in chats:
@@ -53,27 +62,25 @@ async with Account() as acc:
 
 ## События
 
+После входа передайте тот же `acc` слушателю. Вызовите `await listen(acc)`
+внутри блока `async with` из примера выше.
+
 ```python
-import asyncio
 from PlayerokAPI import Account, EventType, MessageEvent
 
 
-async def main() -> None:
-    async with Account(token="...") as acc:
-        me = await acc.get_me()
-        listener = acc.listener(events=[EventType.NEW_MESSAGE])
+async def listen(acc: Account) -> None:
+    me = await acc.get_me()
+    listener = acc.listener(events=[EventType.NEW_MESSAGE])
 
-        @listener.on(EventType.NEW_MESSAGE)
-        async def on_message(event: MessageEvent) -> None:
-            message = event.message
-            if message.is_system or message.author_id == me.id:
-                return
-            await acc.send_message(message.chat_id, "Привет!")
+    @listener.on(EventType.NEW_MESSAGE)
+    async def on_message(event: MessageEvent) -> None:
+        message = event.message
+        if not message or not message.chat_id or message.is_system or message.author_id == me.id:
+            return
+        await acc.send_message(message.chat_id, "Привет!")
 
-        await listener.run()
-
-
-asyncio.run(main())
+    await listener.run()
 ```
 
 Типы событий: `NEW_MESSAGE`, `MESSAGE_EDITED`, `MESSAGE_DELETED`, `NEW_CHAT`,
@@ -93,9 +100,8 @@ async for event in acc.polling(interval=5.0).events():
 
 | Неймспейс | Что внутри |
 |---|---|
-| `acc.auth` | вход по коду на почту, второй фактор, выход |
-| `acc.auth_service` | то же на новом сервисе `sapi`: пара `access`/`refresh`, продление сессии, привязки, 2FA |
-| `acc.viewer` | профиль, баланс, аватар, настройки, двухфакторная аутентификация, чужие профили |
+| `acc.auth_service` | вход по почте, подтверждение 2FA, продление сессии, выход, профиль и привязки |
+| `acc.viewer` | профиль, баланс, аватар, настройки, чужие профили |
 | `acc.games` | игры, категории, способы получения, поля данных, инструкции, соглашения |
 | `acc.items` | поиск, топ, официальный магазин, создание, публикация, тарифы, продвижение, скрытые данные |
 | `acc.chats` | чаты, сообщения, картинки, ответы, закладки, отметка о прочтении |
@@ -130,18 +136,23 @@ print(url)  # платёжная страница провайдера
 
 Результат придёт событием `NEW_TRANSACTION`.
 
-## Где взять токен
+## Переход на 0.4.0
 
-DevTools → Application → Cookies → `https://playerok.com` → значение cookie `token`.
+Вход по почте, второй фактор и выход теперь обслуживает `acc.auth_service`.
+Клиент хранит сессию до закрытия. Для продления вызовите
+`await acc.auth_service.refresh()`. Если метод вернул `None`, войдите заново.
+Для выхода на сервере используйте `await acc.auth_service.logout()`.
 
-Либо через код на почту:
+| В прежнем коде | Как обновить |
+|---|---|
+| `Account(token=...)` или присваивание `acc.token` | Создайте `Account()` и войдите по почте, как в примере выше |
+| `acc.auth.send_otp` и `acc.auth.confirm_otp` | Замените `acc.auth` на `acc.auth_service` |
+| `acc.auth.confirm_second_factor` | Вызовите `acc.auth_service.confirm_second_factor`. Метод сохранит сессию и вернёт `SessionInfo` |
+| `acc.viewer.verify_two_factor_email_code` | Используйте `acc.auth_service.setup_two_factor` |
+| `acc.auth.logout` | Используйте `acc.auth_service.logout` |
 
-```python
-async with Account() as acc:
-    await acc.auth.send_otp("mail@example.com")
-    result = await acc.auth.confirm_otp("mail@example.com", "123456")
-    print(acc.token)  # при включённой 2FA сначала acc.auth.confirm_second_factor(...)
-```
+Старые вызовы работают с `DeprecationWarning`. Старый метод подтверждения 2FA
+по-прежнему возвращает строку. Показывать коды или cookie в логах не нужно.
 
 ## Обработка ошибок
 
@@ -171,6 +182,9 @@ except PlayerokError:
 
 ## Примеры
 
+Для входа примеры запрашивают почту и одноразовый код в консоли.
+Адрес можно задать в `PLAYEROK_EMAIL`. Код 2FA потребуется только при включённом втором факторе.
+
 - [`examples/catalog.py`](examples/catalog.py) — публичный каталог без токена
 - [`examples/profile.py`](examples/profile.py) — профиль, баланс, продажи
 - [`examples/autoresponder.py`](examples/autoresponder.py) — автоответчик в чатах
@@ -186,7 +200,7 @@ PlayerokAPI/
 ├── exceptions.py     иерархия ошибок
 ├── common/           конфигурация, эндпоинты, утилиты
 ├── transport/        HTTP, REST, GraphQL, WebSocket
-├── methods/          модули API: auth, viewer, items, chats, deals, …
+├── methods/          модули API: session, chat_service, viewer, items, …
 └── updater/          события, слушатель, поллинг
 ```
 
