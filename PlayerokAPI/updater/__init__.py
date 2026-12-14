@@ -1,5 +1,6 @@
 """События площадки: подписки по WebSocket и запасной поллинг."""
 
+from .chat_service import ChatServiceEvent, ChatServiceEventType, ChatServiceListener
 from .events import (
     BalanceUpdatedEvent,
     ChatEvent,
@@ -20,6 +21,9 @@ __all__ = [
     "SUBSCRIPTIONS",
     "BalanceUpdatedEvent",
     "ChatEvent",
+    "ChatServiceEvent",
+    "ChatServiceEventType",
+    "ChatServiceListener",
     "DealEvent",
     "Event",
     "EventType",
