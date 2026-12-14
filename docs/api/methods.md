@@ -1,17 +1,19 @@
 # Модули API
 
-## Авторизация
-
-```{eval-rst}
-.. automodule:: PlayerokAPI.methods.auth
-   :members:
-```
-
 ## Сервис авторизации
 
 ```{eval-rst}
 .. automodule:: PlayerokAPI.methods.session
    :members:
+```
+
+## Прежний интерфейс авторизации
+
+С версии 0.4.0 используйте `acc.auth_service`. См. {doc}`../guide/auth`.
+
+```{eval-rst}
+.. automodule:: PlayerokAPI.methods.auth
+   :members: AuthMethods
 ```
 
 ## Профиль
@@ -39,6 +41,13 @@
 
 ```{eval-rst}
 .. automodule:: PlayerokAPI.methods.chats
+   :members:
+```
+
+## Сервис чатов
+
+```{eval-rst}
+.. automodule:: PlayerokAPI.methods.chat_service
    :members:
 ```
 

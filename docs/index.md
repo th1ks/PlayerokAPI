@@ -17,13 +17,22 @@ pip install PlayerokAPI
 
 ```python
 import asyncio
+from getpass import getpass
+
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account(token="ваш_token_из_cookie") as acc:
+    async with Account() as acc:
+        email = input("Почта Playerok > ").strip()
+        await acc.auth_service.send_otp(email)
+        code = getpass("Код из письма > ").strip()
+        result = await acc.auth_service.confirm_otp(email, code)
+        if result.requires_two_factor:
+            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
+
         me = await acc.get_me()
-        print(me.username, me.balance.available)
+        print(me.username)
 
 
 asyncio.run(main())
@@ -40,6 +49,7 @@ asyncio.run(main())
 | REST `api.playerok.com/v1/catalog` | публичный каталог: популярное и официальный магазин |
 | GraphQL `playerok.com/graphql` | товары, чаты, сообщения, сделки, отзывы, транзакции |
 | WebSocket `wss://ws.playerok.com/graphql` | события в реальном времени |
+| REST `api.playerok.com/chat/v1` и Centrifugo | новый сервис чатов — тестовая интеграция, см. {doc}`guide/chat-service` |
 
 Где у площадки есть REST — библиотека идёт в REST. Админские и внутренние
 ручки сознательно не реализованы: только то, чем пользуется обычный клиент.
@@ -52,6 +62,7 @@ guide/quickstart
 guide/auth
 guide/catalog
 guide/chats
+guide/chat-service
 guide/deals
 guide/payments
 guide/events

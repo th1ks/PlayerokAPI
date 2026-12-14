@@ -6,15 +6,18 @@ python examples/profile.py
 from __future__ import annotations
 
 import asyncio
-import os
 
 from PlayerokAPI import Account, ItemDealDirection
 
+if __package__:
+    from .login import login
+else:
+    from login import login
+
 
 async def main() -> None:
-    token = os.environ["PLAYEROK_TOKEN"]
-
-    async with Account(token=token) as acc:
+    async with Account() as acc:
+        await login(acc)
         me = await acc.get_me()
         balance = me.balance
 

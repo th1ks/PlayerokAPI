@@ -12,13 +12,14 @@ from PlayerokAPI.exceptions import TokenError
 from PlayerokAPI.transport import Upload
 
 PUBLIC = BASE_URLS[Service.PUBLIC]
+AUTH = BASE_URLS[Service.AUTH] + "/auth/v1/auth"
 BFF = BASE_URLS[Service.BFF]
 
 
 @respx.mock
 async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
-    send = respx.post(f"{PUBLIC}/auth/send-otp").mock(return_value=httpx.Response(200, json={}))
-    confirm = respx.post(f"{PUBLIC}/auth/confirm-otp").mock(
+    send = respx.post(f"{AUTH}/send-otp").mock(return_value=httpx.Response(200, json={}))
+    confirm = respx.post(f"{AUTH}/confirm-otp").mock(
         return_value=httpx.Response(
             200,
             json={"requiresTwoFactor": False},
@@ -31,11 +32,11 @@ async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
     balance = respx.get(f"{BFF}/viewer/balance").mock(
         return_value=httpx.Response(200, json={"available": 42})
     )
-    logout = respx.post(f"{BFF}/auth/logout").mock(return_value=httpx.Response(200, json={}))
+    logout = respx.post(f"{AUTH}/logout").mock(return_value=httpx.Response(200, json={}))
 
-    async with Account(token="old-token") as account:
-        await account.auth.send_otp("alice@example.com")
-        result = await account.auth.confirm_otp("alice@example.com", "123456")
+    async with Account() as account:
+        await account.auth_service.send_otp("alice@example.com")
+        result = await account.auth_service.confirm_otp("alice@example.com", "123456")
         assert result.token == account.token == "new-token"
         assert not result.requires_two_factor
         assert json.loads(send.calls.last.request.content) == {"email": "alice@example.com"}
@@ -51,7 +52,7 @@ async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
         assert viewer.calls.last.request.headers["authorization"] == "Bearer new-token"
         assert balance.called
 
-        await account.auth.logout()
+        await account.auth_service.logout()
         assert account.token is None
         assert account.id is None
         assert not any(cookie.name == "token" for cookie in account.http.client.cookies.jar)
@@ -60,7 +61,7 @@ async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
 
 @respx.mock
 async def test_second_factor_uses_session_token_then_saves_cookie() -> None:
-    respx.post(f"{PUBLIC}/auth/confirm-otp").mock(
+    respx.post(f"{AUTH}/confirm-otp").mock(
         return_value=httpx.Response(
             200,
             json={
@@ -69,7 +70,7 @@ async def test_second_factor_uses_session_token_then_saves_cookie() -> None:
             },
         )
     )
-    second = respx.post(f"{PUBLIC}/auth/confirm-second-factor").mock(
+    second = respx.post(f"{AUTH}/confirm-second-factor").mock(
         return_value=httpx.Response(
             200,
             json={},
@@ -77,7 +78,7 @@ async def test_second_factor_uses_session_token_then_saves_cookie() -> None:
         )
     )
     async with Account() as account:
-        result = await account.auth.confirm_otp("alice@example.com", "123456")
+        result = await account.auth_service.confirm_otp("alice@example.com", "123456")
         assert result.requires_two_factor
         assert result.second_factor_session == {
             "token": "pending-token",
@@ -85,8 +86,8 @@ async def test_second_factor_uses_session_token_then_saves_cookie() -> None:
         }
         assert account.token is None
 
-        token = await account.auth.confirm_second_factor("pending-token", "654321")
-        assert token == account.token == "final-token"
+        session = await account.auth_service.confirm_second_factor("pending-token", "654321")
+        assert session.token == account.token == "final-token"
         assert json.loads(second.calls.last.request.content) == {
             "token": "pending-token",
             "totpCode": "654321",
@@ -95,43 +96,46 @@ async def test_second_factor_uses_session_token_then_saves_cookie() -> None:
 
 @respx.mock
 async def test_otp_does_not_reuse_an_existing_token_without_new_credentials() -> None:
-    respx.post(f"{PUBLIC}/auth/confirm-otp").mock(
+    respx.post(f"{AUTH}/confirm-otp").mock(
         return_value=httpx.Response(200, json={"requiresTwoFactor": False})
     )
-    async with Account(token="old-token") as account:
+    with pytest.warns(DeprecationWarning, match="auth_service"):
+        existing = Account(token="old-token")
+    async with existing as account:
         with pytest.raises(TokenError):
-            await account.auth.confirm_otp("alice@example.com", "123456")
+            await account.auth_service.confirm_otp("alice@example.com", "123456")
         assert account.token == "old-token"
 
 
 @respx.mock
 async def test_otp_accepts_token_reissued_in_response_cookie() -> None:
-    respx.post(f"{PUBLIC}/auth/confirm-otp").mock(
+    respx.post(f"{AUTH}/confirm-otp").mock(
         return_value=httpx.Response(
             200,
             json={"requiresTwoFactor": False},
             headers={"set-cookie": "token=same-token; Path=/; HttpOnly"},
         )
     )
-    async with Account(token="same-token") as account:
-        result = await account.auth.confirm_otp("alice@example.com", "123456")
+    with pytest.warns(DeprecationWarning, match="auth_service"):
+        existing = Account(token="same-token")
+    async with existing as account:
+        result = await account.auth_service.confirm_otp("alice@example.com", "123456")
         assert result.token == "same-token"
 
 
 @respx.mock
-async def test_viewer_methods_use_documented_rest_fields() -> None:
+async def test_viewer_methods_use_documented_rest_fields(acc: Account) -> None:
     username = respx.get(f"{PUBLIC}/viewer/username-availability").mock(
         return_value=httpx.Response(200, json={"isTaken": True})
     )
     avatar = respx.put(f"{BFF}/viewer/avatar").mock(
         return_value=httpx.Response(200, json={"avatarURL": "https://example.com/a.png"})
     )
-    async with Account(token="tok") as account:
-        assert await account.viewer.is_username_taken("alice")
-        assert username.calls.last.request.url.params["username"] == "alice"
-        await account.viewer.set_avatar("file-1")
-        assert avatar.calls.last.request.headers["authorization"] == "Bearer tok"
-        assert json.loads(avatar.calls.last.request.content) == {"avatarId": "file-1"}
+    assert await acc.viewer.is_username_taken("alice")
+    assert username.calls.last.request.url.params["username"] == "alice"
+    await acc.viewer.set_avatar("file-1")
+    assert avatar.calls.last.request.headers["authorization"] == "Bearer tok"
+    assert json.loads(avatar.calls.last.request.content) == {"avatarId": "file-1"}
 
 
 # --- чужой профиль и смена своего -------------------------------------------
@@ -181,20 +185,19 @@ async def test_get_user_unwraps_union() -> None:
 
 
 @respx.mock
-async def test_update_profile_with_avatar_goes_multipart() -> None:
+async def test_update_profile_with_avatar_goes_multipart(acc: Account) -> None:
     route = respx.post(GRAPHQL_URL).mock(
         return_value=httpx.Response(
             200,
             json={"data": {"updateViewerProfile": {"id": "me", "username": "newnick"}}},
         )
     )
-    async with Account(token="tok") as account:
-        profile = await account.viewer.update_profile(
-            username="newnick", avatar=Upload(b"png-bytes", "a.png", "image/png")
-        )
-        assert profile.username == "newnick"
-        with pytest.raises(ValueError):
-            await account.viewer.update_profile()
+    profile = await acc.viewer.update_profile(
+        username="newnick", avatar=Upload(b"png-bytes", "a.png", "image/png")
+    )
+    assert profile.username == "newnick"
+    with pytest.raises(ValueError):
+        await acc.viewer.update_profile()
 
     body = route.calls.last.request.content
     assert b'"variables.avatar"' in body and b"png-bytes" in body
@@ -202,11 +205,10 @@ async def test_update_profile_with_avatar_goes_multipart() -> None:
 
 
 @respx.mock
-async def test_counter_limits() -> None:
+async def test_counter_limits(acc: Account) -> None:
     respx.post(GRAPHQL_URL).mock(
         return_value=httpx.Response(
             200, json={"data": {"counterLimits": {"maxItemsCount": 100, "maxDealsCount": 50}}}
         )
     )
-    async with Account(token="tok") as account:
-        assert await account.viewer.counter_limits() == (100, 50)
+    assert await acc.viewer.counter_limits() == (100, 50)
