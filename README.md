@@ -25,22 +25,19 @@ pip install PlayerokAPI
 
 ## Быстрый старт
 
+Выпустите API-ключ на странице «API-ключи» в профиле Playerok — площадка
+показывает его один раз. Держите ключ в переменной окружения: он даёт
+полный доступ к аккаунту.
+
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         print(me.username, me.balance.available if me.balance else None)
 
@@ -52,7 +49,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Часть API публичная и работает без токена:
+Часть API публичная и работает без ключа:
 
 ```python
 async with Account() as acc:
@@ -62,7 +59,7 @@ async with Account() as acc:
 
 ## События
 
-После входа передайте тот же `acc` слушателю. Вызовите `await listen(acc)`
+Передайте тот же `acc` слушателю. Вызовите `await listen(acc)`
 внутри блока `async with` из примера выше.
 
 ```python
@@ -100,12 +97,12 @@ async for event in acc.polling(interval=5.0).events():
 
 | Неймспейс | Что внутри |
 |---|---|
-| `acc.auth_service` | вход по почте, подтверждение 2FA, продление сессии, выход, профиль и привязки |
+| `acc.auth_service` | профиль, 2FA, привязки аккаунта; вход по почте устарел с 0.5.0 |
 | `acc.viewer` | профиль, баланс, аватар, настройки, чужие профили |
 | `acc.games` | игры, категории, способы получения, поля данных, инструкции, соглашения |
 | `acc.items` | поиск, топ, официальный магазин, создание, публикация, тарифы, продвижение, скрытые данные |
 | `acc.chats` | чаты, сообщения, картинки, ответы, закладки, отметка о прочтении |
-| `acc.chat_service` | **тестовая интеграция:** чтение чатов через новый сервис `chat/v1`; события — `acc.chat_listener()` |
+| `acc.chat_service` | **тестовая интеграция:** чтение чатов через сервис `chat/v1`, API-ключ пока не принимает; события — `acc.chat_listener()` |
 | `acc.deals` | сделки, покупка, все покупки вместе с пополнениями, смена статуса, жалоба на проблему, скрытые данные |
 | `acc.testimonials` | отзывы |
 | `acc.transactions` | история транзакций, вывод средств |
@@ -136,23 +133,40 @@ print(url)  # платёжная страница провайдера
 
 Результат придёт событием `NEW_TRANSACTION`.
 
-## Переход на 0.4.0
+## Переход на 0.5.0
 
-Вход по почте, второй фактор и выход теперь обслуживает `acc.auth_service`.
-Клиент хранит сессию до закрытия. Для продления вызовите
-`await acc.auth_service.refresh()`. Если метод вернул `None`, войдите заново.
-Для выхода на сервере используйте `await acc.auth_service.logout()`.
+Библиотека перешла на API-ключи. Запросы уходят на
+`https://public-api.playerok.com/v2`, ключ — в заголовке
+`Authorization: Bearer <ключ>`. Вход по почте и cookie браузера площадка
+отключает; старые способы оставлены с `DeprecationWarning` и переживут
+отключение ровно до момента отключения.
 
 | В прежнем коде | Как обновить |
 |---|---|
-| `Account(token=...)` или присваивание `acc.token` | Создайте `Account()` и войдите по почте, как в примере выше |
-| `acc.auth.send_otp` и `acc.auth.confirm_otp` | Замените `acc.auth` на `acc.auth_service` |
-| `acc.auth.confirm_second_factor` | Вызовите `acc.auth_service.confirm_second_factor`. Метод сохранит сессию и вернёт `SessionInfo` |
-| `acc.viewer.verify_two_factor_email_code` | Используйте `acc.auth_service.setup_two_factor` |
-| `acc.auth.logout` | Используйте `acc.auth_service.logout` |
+| `Account(token=...)`, присваивание `acc.token` | `Account(api_key=...)` или `acc.api_key = ...` |
+| `acc.auth_service.send_otp`, `confirm_otp`, `confirm_second_factor` | Выпустите ключ — подтверждать ничего не нужно |
+| `acc.auth_service.refresh` | Ключ не истекает по сессии, продлевать нечего |
+| `acc.auth_service.logout` | Отзовите ключ на странице «API-ключи» |
+| `acc.auth.*` | Устарело с 0.4.0, см. строки выше |
 
-Старые вызовы работают с `DeprecationWarning`. Старый метод подтверждения 2FA
-по-прежнему возвращает строку. Показывать коды или cookie в логах не нужно.
+Если вы ходили в площадку мимо библиотеки, поправьте адреса и там:
+
+| Было | Стало |
+|---|---|
+| `https://playerok.com/graphql` | `https://public-api.playerok.com/v2/graphql` |
+| `https://playerok.com/rest-api/public/…` | `https://public-api.playerok.com/v2/rest-api/public/…` |
+| `wss://ws.playerok.com/graphql` | `wss://public-api.playerok.com/v2/graphql` |
+
+Подписки по-прежнему идут подпротоколом `graphql-transport-ws`, но ключ
+уходит в `connection_init`:
+
+```json
+{"type": "connection_init", "payload": {"Authorization": "Bearer ВАШ_API_КЛЮЧ"}}
+```
+
+Методы профиля, 2FA и привязок в `acc.auth_service` остались как были, но
+работают на `sapi.playerok.com` и требуют сессии прежнего входа: ключ туда
+не отправляется. То же у `acc.chat_service`. Ключ в логах не показывайте.
 
 ## Обработка ошибок
 
@@ -164,7 +178,7 @@ from PlayerokAPI import HTTPError, PlayerokError, RateLimitError, UnauthorizedEr
 try:
     await acc.items.get(slug="nope")
 except UnauthorizedError:
-    ...  # токен протух
+    ...  # ключ истёк или отозван
 except RateLimitError as exc:
     ...  # exc.retry_after
 except HTTPError as exc:
@@ -182,10 +196,10 @@ except PlayerokError:
 
 ## Примеры
 
-Для входа примеры запрашивают почту и одноразовый код в консоли.
-Адрес можно задать в `PLAYEROK_EMAIL`. Код 2FA потребуется только при включённом втором факторе.
+Примеры берут ключ из `PLAYEROK_API_KEY`, а если переменной нет —
+спрашивают его в консоли.
 
-- [`examples/catalog.py`](examples/catalog.py) — публичный каталог без токена
+- [`examples/catalog.py`](examples/catalog.py) — публичный каталог без ключа
 - [`examples/profile.py`](examples/profile.py) — профиль, баланс, продажи
 - [`examples/autoresponder.py`](examples/autoresponder.py) — автоответчик в чатах
 - [`examples/events.py`](examples/events.py) — поток событий, WebSocket и поллинг

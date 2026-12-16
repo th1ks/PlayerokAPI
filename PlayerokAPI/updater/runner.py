@@ -57,7 +57,7 @@ class PollingRunner:
         """Бесконечный поток событий. Останавливается через `stop()`."""
         if self._running:
             raise PlayerokError("Поллинг уже запущен")
-        if not self._account.token:
+        if not self._account.authorized:
             raise AuthRequiredError("поллинг событий")
 
         self._running = True

@@ -17,26 +17,22 @@ pip install PlayerokAPI
 
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         print(me.username)
 
 
 asyncio.run(main())
 ```
+
+Ключ выпускается на странице «API-ключи» в профиле Playerok. Вход по почте
+и cookie браузера устарел с 0.5.0 — см. {doc}`guide/auth`.
 
 ## Как устроено
 
@@ -45,10 +41,11 @@ asyncio.run(main())
 
 | Транспорт | Что закрывает |
 |---|---|
-| REST `playerok.com/rest-api/public`, `bff.playerok.com`, `sapi.playerok.com` | авторизация, профиль, файлы, PL-токены, Fragment, Steam, лотереи, создание сделки |
+| REST `public-api.playerok.com/v2/rest-api/public` | профиль, файлы, PL-токены, Fragment, Steam, лотереи, создание сделки |
 | REST `api.playerok.com/v1/catalog` | публичный каталог: популярное и официальный магазин |
-| GraphQL `playerok.com/graphql` | товары, чаты, сообщения, сделки, отзывы, транзакции |
-| WebSocket `wss://ws.playerok.com/graphql` | события в реальном времени |
+| GraphQL `public-api.playerok.com/v2/graphql` | товары, чаты, сообщения, сделки, отзывы, транзакции |
+| WebSocket `wss://public-api.playerok.com/v2/graphql` | события в реальном времени |
+| REST `sapi.playerok.com` | устаревший вход по почте, 2FA, привязки аккаунта |
 | REST `api.playerok.com/chat/v1` и Centrifugo | новый сервис чатов — тестовая интеграция, см. {doc}`guide/chat-service` |
 
 Где у площадки есть REST — библиотека идёт в REST. Админские и внутренние

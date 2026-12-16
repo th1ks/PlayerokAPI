@@ -34,16 +34,18 @@ _IDEMPOTENT = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
 
 
 class HttpTransport:
-    """Тонкая обёртка над httpx: токен, ретраи, лимит частоты.
+    """Тонкая обёртка над httpx: ключ, ретраи, лимит частоты.
 
-    Cookie сессии хранит httpx. Для запросов с Bearer доступен ``token``
-    или текущий ``access``, если сервер выдал только новую пару cookie.
+    Публичный API авторизуется API-ключом: он уходит в заголовке
+    ``Authorization: Bearer <ключ>``. Cookie прежнего входа хранит httpx;
+    они остаются доступны как ``token`` ради совместимости.
     """
 
     def __init__(
         self,
         token: str | None = None,
         *,
+        api_key: str | None = None,
         user_agent: str = DEFAULT_USER_AGENT,
         timeout: float = 20.0,
         retries: int = 3,
@@ -72,12 +74,32 @@ class HttpTransport:
             headers=base_headers,
             proxy=proxy,
         )
+        self._api_key: str | None = api_key or None
         self._token: str | None = None
         self._access: str | None = None
         if token:
             self.token = token
 
-    # --- токен -----------------------------------------------------------
+    # --- ключ и токен ------------------------------------------------------
+
+    @property
+    def api_key(self) -> str | None:
+        """API-ключ аккаунта: основной способ авторизации."""
+        return self._api_key
+
+    @api_key.setter
+    def api_key(self, value: str | None) -> None:
+        self._api_key = value or None
+
+    @property
+    def bearer(self) -> str | None:
+        """Чем авторизоваться на публичном API: ключ, иначе cookie прежнего входа."""
+        return self._api_key or self.token
+
+    @property
+    def authorized(self) -> bool:
+        """Есть ли вообще чем авторизоваться."""
+        return bool(self.bearer)
 
     @property
     def token(self) -> str | None:

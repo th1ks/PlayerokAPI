@@ -7,7 +7,7 @@
 ## Что где лежит
 
 ```python
-acc.http  # HttpTransport — httpx, токен, ретраи, лимит частоты
+acc.http  # HttpTransport — httpx, API-ключ, ретраи, лимит частоты
 acc.rest  # RestTransport — маршрутизация по REST-бэкендам
 acc.graphql  # GraphQLTransport — запросы, мутации, загрузка файлов
 acc.ws  # WebSocketTransport — подписки
@@ -19,17 +19,20 @@ acc.ws  # WebSocketTransport — подписки
 
 | Значение | База | Авторизация |
 |---|---|---|
-| `PUBLIC` | `https://playerok.com/rest-api/public` | cookie `token` |
-| `BFF` | `https://bff.playerok.com/rest-api/public` | `Authorization: Bearer` |
-| `AUTH` | `https://sapi.playerok.com` | cookie `access` и `refresh` |
+| `PUBLIC` | `https://public-api.playerok.com/v2/rest-api/public` | `Authorization: Bearer <ключ>` |
+| `BFF` | то же, что `PUBLIC` | `Authorization: Bearer <ключ>` |
+| `AUTH` | `https://sapi.playerok.com` | cookie `access` и `refresh`, устарело |
 | `CATALOG` | `https://api.playerok.com` | не требуется |
 | `STEAM` | `https://steam.playerok.com/rest-api` | не требуется |
-| `CHAT` | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` |
+| `CHAT` | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` из сессии прежнего входа |
 
-После входа через `acc.auth_service` клиент хранит cookie в пределах
-доменов и путей, заданных сервером. Для BFF и сервиса чатов библиотека
-использует `token` в заголовке Bearer. Если выдана только пара `access` и
-`refresh`, в заголовок попадает действующий `access`.
+API-ключ уходит только на `public-api.playerok.com` — так велит гайд
+площадки. Остальным хостам достаётся cookie прежнего входа, если она есть:
+`Service.BFF` оставлен псевдонимом `PUBLIC`, чтобы не ломать вызовы, а
+`sapi.playerok.com` и сервис чатов ключ пока не принимают.
+
+`acc.rest.credential(service)` показывает, чем библиотека авторизуется
+в конкретном сервисе.
 
 ## Свой REST-запрос
 
@@ -45,7 +48,7 @@ data = await acc.rest.get(
 ```
 
 Путь задаётся шаблоном с фигурными скобками, как в исходниках фронта.
-`auth=True` означает «без токена идти бессмысленно» — такой вызов
+`auth=True` означает «без ключа идти бессмысленно» — такой вызов
 падает сразу с {exc}`~PlayerokAPI.exceptions.AuthRequiredError`.
 
 Конверт `{"success": true, "data": ...}`, в котором отвечает часть
@@ -118,6 +121,9 @@ async for data in stream:
 flags = await acc.misc.feature_flags(["ws-url", "api-url"])
 url = await acc.misc.websocket_url()
 ```
+
+Флаги читает фронт площадки, и `ws-url` ведёт на старый хост подписок.
+На API-ключе слушатель его не спрашивает: адрес задан гайдом.
 
 ## Общий httpx-клиент
 

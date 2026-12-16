@@ -258,7 +258,7 @@ async def test_legacy_auth_delegates_to_sapi_and_keeps_old_result_types() -> Non
     logout = respx.post(f"{base}/logout").respond(204)
 
     async with Account() as acc:
-        with pytest.warns(DeprecationWarning, match="acc.auth_service") as caught:
+        with pytest.warns(DeprecationWarning, match="api_key") as caught:
             old = acc.auth
         assert caught[0].filename == __file__
         await old.send_otp("user@example.com")
@@ -279,7 +279,7 @@ async def test_legacy_methods_direct_import_uses_service() -> None:
         204, headers={"set-cookie": "token=abc; Domain=.playerok.com; Path=/"}
     )
     async with Account() as acc:
-        with pytest.warns(DeprecationWarning, match="AuthServiceMethods"):
+        with pytest.warns(DeprecationWarning, match="api_key"):
             old = AuthMethods(acc.rest)
         result = await old.confirm_otp("user@example.com", "123456")
         assert result.token == acc.token == "abc"
@@ -332,13 +332,13 @@ async def test_new_login_drops_previous_refresh_cookie(acc: Account) -> None:
 
 
 async def test_manual_login_warns_without_showing_credentials() -> None:
-    with pytest.warns(DeprecationWarning, match="auth_service") as caught:
+    with pytest.warns(DeprecationWarning, match="api_key") as caught:
         account = Account("secret-example")
     assert caught[0].filename == __file__
     assert "secret-example" not in str(caught[0].message)
     async with account as acc:
         assert acc.token == "secret-example"
-        with pytest.warns(DeprecationWarning, match="auth_service"):
+        with pytest.warns(DeprecationWarning, match="api_key"):
             acc.token = "other"
         assert acc.token == "other"
         acc.token = None

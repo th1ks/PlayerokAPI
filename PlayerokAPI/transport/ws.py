@@ -148,7 +148,8 @@ class WebSocketTransport:
             "Origin": WEB_ORIGIN,
             "User-Agent": self._http.client.headers.get("User-Agent", ""),
         }
-        if self._http.token:
+        # Ключ площадка ждёт в connection_init; cookie нужны только старому входу.
+        if self._http.api_key is None and self._http.token:
             headers["Cookie"] = f"{TOKEN_COOKIE}={self._http.token}"
 
         try:
@@ -185,7 +186,9 @@ class WebSocketTransport:
             "x-gql-path": "PlayerokAPI",
             "x-timezone-offset": 0,
         }
-        if self._http.token:
+        if self._http.bearer:
+            params["Authorization"] = f"Bearer {self._http.bearer}"
+        if self._http.api_key is None and self._http.token:
             params["token"] = self._http.token
         return params
 

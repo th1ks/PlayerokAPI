@@ -1,7 +1,8 @@
 # События
 
-События приходят по WebSocket на `wss://ws.playerok.com/graphql`
-протоколом `graphql-transport-ws`. Все подписки мультиплексируются
+События приходят по WebSocket на `wss://public-api.playerok.com/v2/graphql`
+подпротоколом `graphql-transport-ws`, ключ уходит в `connection_init`.
+Все подписки мультиплексируются
 в одно соединение; при обрыве оно поднимается заново, а подписки
 переоформляются — вызывающий код об этом не узнаёт.
 
@@ -9,20 +10,13 @@
 
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account, EventType, MessageEvent
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         listener = acc.listener(events=[EventType.NEW_MESSAGE])
 
@@ -112,7 +106,7 @@ async for event in acc.listener().events():
 ## Фильтры подписок
 
 Часть подписок в схеме требует фильтр обязательным. По умолчанию
-библиотека шлёт пустой объект: выдача и так ограничена сессией токена.
+библиотека шлёт пустой объект: выдача и так ограничена ключом аккаунта.
 Сузить можно явно:
 
 ```python

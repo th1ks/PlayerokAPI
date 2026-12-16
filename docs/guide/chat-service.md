@@ -14,9 +14,12 @@
 
 | Что | Адрес | Авторизация |
 |---|---|---|
-| REST сервиса | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` из сессии `acc.auth_service` |
-| Карточки | `https://playerok.com/rest-api/public/chat-cards` | cookie сессии |
+| REST сервиса | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` из сессии прежнего входа |
+| Карточки | `https://public-api.playerok.com/v2/rest-api/public/chat-cards` | `Authorization: Bearer <ключ>` |
 | События | `wss://ws.playerok.com/connection/websocket` | короткоживущий токен подключения |
+
+Сам сервис чатов живёт на другом хосте и API-ключ пока не принимает:
+`acc.chat_service` и `acc.chat_listener()` требуют сессии прежнего входа.
 
 Сервис только читает. Отправка сообщений, отметка о прочтении и закладки
 остаются в `acc.chats`.
