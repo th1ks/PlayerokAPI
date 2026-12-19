@@ -73,9 +73,11 @@ acc = Account(
 Если нужен свой `httpx.AsyncClient` — передайте его в `client=`; тогда
 закрывать его тоже вам.
 
-## Пагинация
+## Длинные списки
 
-Выборки курсорные и возвращают {class}`~PlayerokAPI.Page`:
+Списки отдаются страницами. Метод возвращает {class}`~PlayerokAPI.Page`: по ней
+можно пройти циклом, а чтобы попросить следующую порцию, нужно передать
+`after=page.end_cursor` — метку места, на котором остановились.
 
 ```python
 page = await acc.items.search(query="steam", first=20)
