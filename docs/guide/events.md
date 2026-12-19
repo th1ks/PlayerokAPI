@@ -1,28 +1,21 @@
 # События
 
 События приходят по WebSocket: библиотека держит одно соединение на все
-подписки сразу. Если связь оборвётся, соединение поднимется заново и подписки
-переоформятся сами — ваш код этого не заметит, поток событий просто
-продолжится.
+подписки сразу, API-ключ уходит в первом сообщении этого соединения. Если
+связь оборвётся, соединение поднимется заново и подписки переоформятся сами —
+ваш код этого не заметит, поток событий просто продолжится.
 
 ## Обработчики
 
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account, EventType, MessageEvent
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         listener = acc.listener(events=[EventType.NEW_MESSAGE])
 
@@ -112,7 +105,7 @@ async for event in acc.listener().events():
 ## Фильтры подписок
 
 Часть подписок в схеме требует фильтр обязательным. По умолчанию
-библиотека шлёт пустой объект: выдача и так ограничена сессией токена.
+библиотека шлёт пустой объект: выдача и так ограничена ключом аккаунта.
 Сузить можно явно:
 
 ```python

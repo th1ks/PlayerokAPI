@@ -95,7 +95,7 @@ class Listener:
         """Поток событий для своего цикла обработки."""
         if self._running:
             raise PlayerokError("Слушатель уже запущен")
-        if not self._account.token:
+        if not self._account.authorized:
             raise AuthRequiredError("подписки")
 
         await self._prepare_url()
@@ -134,8 +134,12 @@ class Listener:
     # --- внутреннее ------------------------------------------------------
 
     async def _prepare_url(self) -> None:
-        """Спросить актуальный адрес подписок у feature-флага."""
-        if not self._resolve_url:
+        """Спросить актуальный адрес подписок у feature-флага.
+
+        На API-ключе адрес задан гайдом площадки, а флаг фронта ведёт на
+        старый хост, — тогда спрашивать нечего.
+        """
+        if not self._resolve_url or self._account.api_key:
             return
         try:
             url = await self._account.misc.websocket_url()

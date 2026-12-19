@@ -28,11 +28,11 @@ class PlayerokError(Exception):
 
 
 class AuthRequiredError(PlayerokError):
-    """Метод требует токен, а он не задан."""
+    """Метод требует API-ключ, а он не задан."""
 
     def __init__(self, method: str = "") -> None:
         suffix = f" ({method})" if method else ""
-        super().__init__(f"Для этого запроса нужен токен{suffix}")
+        super().__init__(f"Для этого запроса нужен API-ключ{suffix}")
 
 
 class TokenError(PlayerokError):
@@ -79,7 +79,7 @@ class BadRequestError(HTTPError):
 
 
 class UnauthorizedError(HTTPError):
-    """401 — токен отсутствует, протух или отозван."""
+    """401 — ключ отсутствует, истёк или отозван."""
 
 
 class ForbiddenError(HTTPError):

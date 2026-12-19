@@ -21,7 +21,7 @@ for category in await acc.games.categories(game_id=game.id):
 У категории могут быть способы получения товара с разной комиссией,
 поля данных, инструкции и условия, которые нужно принять перед сделкой.
 Всё это нужно продавцу при создании товара и покупателю при оплате,
-поэтому доступно только с токеном.
+поэтому доступно только с ключом.
 
 ```python
 from PlayerokAPI import GameCategoryDataFieldType
@@ -45,7 +45,7 @@ for agreement in await acc.games.agreements(category_id=category.id):
 
 ## Поиск товаров
 
-Публичный поиск работает и без токена:
+Публичный поиск работает и без ключа:
 
 ```python
 page = await acc.items.search(query="steam", first=20)
