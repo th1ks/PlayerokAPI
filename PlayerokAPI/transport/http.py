@@ -74,6 +74,12 @@ class HttpTransport:
             headers=base_headers,
             proxy=proxy,
         )
+        if client is not None:
+            # Чужому клиенту своё не навязываем, но недостающее дописываем: без
+            # Origin сервис авторизации отвечает 403 «Forbidden origin».
+            for name, value in base_headers.items():
+                if name not in client.headers:
+                    client.headers[name] = value
         self._api_key: str | None = api_key or None
         self._token: str | None = None
         self._access: str | None = None
