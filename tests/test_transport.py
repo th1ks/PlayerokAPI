@@ -182,6 +182,16 @@ async def test_failed_websocket_subscribe_cleans_up(
     await ws.close()
 
 
+async def test_supplied_client_keeps_service_headers() -> None:
+    # Без Origin сервис авторизации отвечает 403 «Forbidden origin».
+    async with httpx.AsyncClient(headers={"User-Agent": "MyBot/1.0"}) as client:
+        transport = HttpTransport(client=client)
+        assert client.headers["origin"] == "https://playerok.com"
+        assert client.headers["referer"] == "https://playerok.com/"
+        assert client.headers["user-agent"] == "MyBot/1.0"  # своё не перетираем
+        await transport.aclose()
+
+
 async def test_auth_required_without_token() -> None:
     transport = HttpTransport(token=None)
     rest = RestTransport(transport)
