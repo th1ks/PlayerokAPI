@@ -40,27 +40,20 @@ pip install PlayerokAPI
 
 ## Первый запуск
 
-Вход — по почте, как на сайте: библиотека просит прислать код, вы вводите его
-из письма. Если на аккаунте включён второй фактор, понадобится ещё код из
-приложения-аутентификатора.
+Нужен API-ключ. Выпустите его на странице «API-ключи» в профиле Playerok —
+площадка покажет ключ один раз, поэтому скопируйте сразу. Ключ даёт полный
+доступ к аккаунту, так что держите его в переменной окружения: не в коде,
+не в репозитории, не в логах.
 
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         print("Вошли как", me.username)
 
@@ -72,10 +65,10 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`async with` сам закроет соединения на выходе. Сессия живёт внутри этого
-объекта `Account` — передавайте его дальше по коду, второй раз входить не надо.
+`async with` сам закроет соединения на выходе. Передавайте этот объект
+`Account` дальше по коду — ключ живёт внутри него.
 
-Часть API публичная и работает вообще без входа:
+Часть API публичная и работает вообще без ключа:
 
 ```python
 async with Account() as acc:
@@ -126,8 +119,8 @@ async for event in acc.polling(interval=5.0).events():
 
 | Гайд | О чём |
 |---|---|
-| [Быстрый старт](docs/guide/quickstart.md) | установка, вход, настройки клиента, постраничная выборка |
-| [Авторизация и профиль](docs/guide/auth.md) | вход по почте, 2FA, профиль, баланс, аватар, уведомления |
+| [Быстрый старт](docs/guide/quickstart.md) | установка, ключ, настройки клиента, постраничная выборка |
+| [Авторизация и профиль](docs/guide/auth.md) | выпуск ключа, профиль, баланс, аватар, уведомления |
 | [Каталог и товары](docs/guide/catalog.md) | игры и категории, поиск, создание товара, продвижение |
 | [Чаты и сообщения](docs/guide/chats.md) | чаты, сообщения, картинки, закладки, отметка о прочтении |
 | [Сделки и отзывы](docs/guide/deals.md) | покупки и продажи, статусы, отзывы, транзакции |
@@ -144,7 +137,7 @@ async for event in acc.polling(interval=5.0).events():
 
 | Неймспейс | Что внутри |
 |---|---|
-| `acc.auth_service` | вход по почте, 2FA, продление сессии, выход, привязки аккаунта |
+| `acc.auth_service` | профиль, 2FA, привязки аккаунта; вход по почте устарел с 0.5.0 |
 | `acc.viewer` | свой профиль, баланс, аватар, настройки, чужие профили |
 | `acc.games` | игры, категории, способы передачи товара, поля данных, соглашения |
 | `acc.items` | поиск, топ, официальный магазин, создание, публикация, продвижение |
@@ -160,7 +153,7 @@ async for event in acc.polling(interval=5.0).events():
 | `acc.steam` | пополнение кошелька Steam, лимиты, история |
 | `acc.lottery` | розыгрыши и билеты |
 | `acc.misc` | гео, баннеры, feature-флаги, статистика площадки |
-| `acc.chat_service` | **тестовая интеграция:** чтение чатов через новый сервис площадки |
+| `acc.chat_service` | **тестовая интеграция:** чтение чатов через новый сервис площадки, API-ключ он пока не принимает |
 
 ## Если что-то пошло не так
 
@@ -173,7 +166,7 @@ from PlayerokAPI import HTTPError, PlayerokError, RateLimitError, UnauthorizedEr
 try:
     await acc.items.get(slug="nope")
 except UnauthorizedError:
-    ...  # сессия больше не действует, нужно войти заново
+    ...  # ключ истёк или отозван
 except RateLimitError as exc:
     await asyncio.sleep(exc.retry_after or 5)
 except HTTPError as exc:
@@ -188,25 +181,48 @@ except PlayerokError:
 
 ## Примеры
 
-Готовые скрипты, которые можно запустить как есть. Для входа они спросят почту
-и код в консоли; почту можно заранее положить в `PLAYEROK_EMAIL`.
+Готовые скрипты, которые можно запустить как есть. Ключ они берут из
+`PLAYEROK_API_KEY`, а если переменной нет — спрашивают его в консоли.
 
-- [`examples/catalog.py`](examples/catalog.py) — публичный каталог, вход не нужен
+- [`examples/catalog.py`](examples/catalog.py) — публичный каталог, ключ не нужен
 - [`examples/profile.py`](examples/profile.py) — профиль, баланс, последние продажи
 - [`examples/autoresponder.py`](examples/autoresponder.py) — автоответчик в чатах
 - [`examples/events.py`](examples/events.py) — поток всех событий аккаунта
 
-## Переход с 0.3.x
+## Переход на 0.5.0
 
-Вход переехал в `acc.auth_service`. Старые вызовы ещё работают, но ругаются
+Библиотека перешла на API-ключи: запросы уходят на
+`https://public-api.playerok.com/v2`, ключ — в заголовке
+`Authorization: Bearer <ключ>`. Вход по почте и cookie браузера площадка
+отключает; старые способы пока работают, но предупреждают
 `DeprecationWarning`.
+
+| В прежнем коде | Как обновить |
+|---|---|
+| `Account(token=...)`, запись в `acc.token` | `Account(api_key=...)` или `acc.api_key = ...` |
+| `acc.auth_service.send_otp`, `confirm_otp`, `confirm_second_factor` | выпустите ключ — подтверждать ничего не нужно |
+| `acc.auth_service.refresh` | ключ не истекает по сессии, продлевать нечего |
+| `acc.auth_service.logout` | отзовите ключ на странице «API-ключи» |
+| `acc.auth.*` | устарело ещё с 0.4.0, см. строки выше |
+
+Если вы ходили в площадку мимо библиотеки, поправьте адреса и там:
 
 | Было | Стало |
 |---|---|
-| `Account(token=...)`, запись в `acc.token` | `Account()` и вход по почте |
-| `acc.auth.send_otp`, `acc.auth.confirm_otp` | те же методы у `acc.auth_service` |
-| `acc.auth.confirm_second_factor` | `acc.auth_service.confirm_second_factor`, возвращает `SessionInfo` |
-| `acc.viewer.verify_two_factor_email_code` | `acc.auth_service.setup_two_factor` |
+| `https://playerok.com/graphql` | `https://public-api.playerok.com/v2/graphql` |
+| `https://playerok.com/rest-api/public/…` | `https://public-api.playerok.com/v2/rest-api/public/…` |
+| `wss://ws.playerok.com/graphql` | `wss://public-api.playerok.com/v2/graphql` |
+
+Подписки идут тем же подпротоколом `graphql-transport-ws`, но ключ уходит
+в первом сообщении соединения:
+
+```json
+{"type": "connection_init", "payload": {"Authorization": "Bearer ВАШ_API_КЛЮЧ"}}
+```
+
+Профиль, 2FA и привязки в `acc.auth_service` остались как были, но работают
+на `sapi.playerok.com` и требуют сессии прежнего входа — ключ туда не уходит.
+То же и у `acc.chat_service`.
 
 ## Как устроен пакет
 

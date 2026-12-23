@@ -17,6 +17,29 @@ BFF = BASE_URLS[Service.BFF]
 
 
 @respx.mock
+async def test_api_key_needs_no_login() -> None:
+    viewer = respx.get(f"{BFF}/viewer").mock(
+        return_value=httpx.Response(200, json={"id": "u1", "username": "alice"})
+    )
+    balance = respx.get(f"{BFF}/viewer/balance").mock(
+        return_value=httpx.Response(200, json={"available": 42})
+    )
+
+    async with Account(api_key="key-1") as account:
+        assert account.authorized and account.api_key == "key-1"
+        assert account.token is None
+
+        me = await account.get_me()
+        assert me.username == "alice"
+        assert account.id == "u1"
+        assert viewer.calls.last.request.headers["authorization"] == "Bearer key-1"
+        assert balance.called
+
+        account.api_key = "key-2"
+        assert account.id is None  # профиль привязан к ключу, которым его получили
+
+
+@respx.mock
 async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
     send = respx.post(f"{AUTH}/send-otp").mock(return_value=httpx.Response(200, json={}))
     confirm = respx.post(f"{AUTH}/confirm-otp").mock(
@@ -99,7 +122,7 @@ async def test_otp_does_not_reuse_an_existing_token_without_new_credentials() ->
     respx.post(f"{AUTH}/confirm-otp").mock(
         return_value=httpx.Response(200, json={"requiresTwoFactor": False})
     )
-    with pytest.warns(DeprecationWarning, match="auth_service"):
+    with pytest.warns(DeprecationWarning, match="api_key"):
         existing = Account(token="old-token")
     async with existing as account:
         with pytest.raises(TokenError):
@@ -116,7 +139,7 @@ async def test_otp_accepts_token_reissued_in_response_cookie() -> None:
             headers={"set-cookie": "token=same-token; Path=/; HttpOnly"},
         )
     )
-    with pytest.warns(DeprecationWarning, match="auth_service"):
+    with pytest.warns(DeprecationWarning, match="api_key"):
         existing = Account(token="same-token")
     async with existing as account:
         result = await account.auth_service.confirm_otp("alice@example.com", "123456")

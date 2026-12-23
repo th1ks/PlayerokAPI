@@ -33,8 +33,64 @@ async def http() -> HttpTransport:
     await transport.aclose()
 
 
+@pytest.fixture
+async def keyed() -> HttpTransport:
+    transport = HttpTransport(api_key="key-1", retries=1)
+    yield transport
+    await transport.aclose()
+
+
 @respx.mock
-async def test_token_goes_as_cookie(http: HttpTransport) -> None:
+async def test_api_key_goes_as_bearer_to_public_api(keyed: HttpTransport) -> None:
+    route = respx.get(f"{PUBLIC}/user-geo").mock(
+        return_value=httpx.Response(200, json={"country": "NL"})
+    )
+    rest = RestTransport(keyed)
+
+    assert await rest.get(Service.PUBLIC, "/user-geo") == {"country": "NL"}
+    request = route.calls.last.request
+    assert request.headers["authorization"] == "Bearer key-1"
+    assert "cookie" not in request.headers
+    assert str(request.url).startswith("https://public-api.playerok.com/v2/rest-api/public/")
+
+
+@respx.mock
+async def test_api_key_does_not_leave_the_public_api(keyed: HttpTransport) -> None:
+    route = respx.get(f"{BASE_URLS[Service.CHAT]}/chats").mock(
+        return_value=httpx.Response(200, json={"items": []})
+    )
+    rest = RestTransport(keyed)
+
+    await rest.get(Service.CHAT, "/chats")
+    assert "authorization" not in route.calls.last.request.headers
+    with pytest.raises(AuthRequiredError):
+        await rest.get(Service.CHAT, "/chats", auth=True)
+
+
+@respx.mock
+async def test_graphql_sends_api_key(keyed: HttpTransport) -> None:
+    route = respx.post(GRAPHQL_URL).mock(
+        return_value=httpx.Response(200, json={"data": {"viewer": {"id": "u1"}}})
+    )
+
+    await GraphQLTransport(keyed).execute("query viewer { viewer { id } }", auth=True)
+    assert GRAPHQL_URL == "https://public-api.playerok.com/v2/graphql"
+    assert route.calls.last.request.headers["authorization"] == "Bearer key-1"
+
+
+async def test_websocket_init_carries_api_key(keyed: HttpTransport) -> None:
+    ws = WebSocketTransport(keyed)
+    try:
+        assert ws.url == "wss://public-api.playerok.com/v2/graphql"
+        params = ws._init_params()
+        assert params["Authorization"] == "Bearer key-1"
+        assert "token" not in params  # старый вход сюда больше не подмешивается
+    finally:
+        await ws.close()
+
+
+@respx.mock
+async def test_legacy_token_still_goes_as_cookie(http: HttpTransport) -> None:
     route = respx.get(f"{PUBLIC}/user-geo").mock(
         return_value=httpx.Response(200, json={"country": "NL"})
     )

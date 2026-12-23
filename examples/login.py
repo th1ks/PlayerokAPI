@@ -1,4 +1,8 @@
-"""Вход для примеров. Адрес можно задать в PLAYEROK_EMAIL."""
+"""Авторизация для примеров. Ключ берётся из PLAYEROK_API_KEY.
+
+Выпустить ключ: страница «API-ключи» в профиле Playerok. Площадка покажет
+его один раз.
+"""
 
 from __future__ import annotations
 
@@ -10,11 +14,10 @@ from PlayerokAPI import Account
 
 
 async def login(acc: Account) -> None:
-    email = os.getenv("PLAYEROK_EMAIL") or await asyncio.to_thread(input, "Почта Playerok > ")
-    email = email.strip()
-    await acc.auth_service.send_otp(email)
-    code = await asyncio.to_thread(getpass, "Код из письма > ")
-    result = await acc.auth_service.confirm_otp(email, code.strip())
-    if result.requires_two_factor:
-        totp = await asyncio.to_thread(getpass, "Код из приложения 2FA > ")
-        await acc.auth_service.confirm_second_factor(result, totp.strip())
+    key = os.getenv("PLAYEROK_API_KEY")
+    if not key:
+        key = await asyncio.to_thread(getpass, "API-ключ Playerok > ")
+    key = key.strip()
+    if not key:
+        raise SystemExit("Нужен API-ключ: задайте PLAYEROK_API_KEY.")
+    acc.api_key = key

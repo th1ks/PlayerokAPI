@@ -6,8 +6,8 @@
 
 ```text
 PlayerokError
-├── AuthRequiredError      метод требует токен, а его нет
-├── TokenError             токен не прошёл проверку
+├── AuthRequiredError      метод требует API-ключ, а его нет
+├── TokenError             ключ или токен не прошёл проверку
 ├── NetworkError           запрос не доехал
 │   └── RequestTimeoutError
 ├── HTTPError              ответ с кодом ошибки
@@ -35,7 +35,7 @@ from PlayerokAPI import (
 try:
     item = await acc.items.get(slug="nope")
 except UnauthorizedError:
-    ...  # токен протух, нужен новый
+    ...  # ключ истёк или отозван, нужен новый
 except RateLimitError as exc:
     await asyncio.sleep(exc.retry_after or 5)
 except HTTPError as exc:
@@ -85,5 +85,5 @@ acc = Account(retries=0)  # вообще без повторов
 ```python
 await acc.items.search(first=0)  # ValueError
 await acc.chats.send(chat_id)  # ValueError: нет ни текста, ни картинок
-await acc.pl_tokens.apply_promo_code("ABC")  # AuthRequiredError без токена
+await acc.pl_tokens.apply_promo_code("ABC")  # AuthRequiredError без ключа
 ```

@@ -8,30 +8,24 @@ pip install PlayerokAPI
 
 Python 3.10 и новее.
 
-## Вход по почте
+## Вход по API-ключу
 
-Создайте `Account()` и запросите код через `acc.auth_service`. Если на аккаунте
-включён второй фактор, понадобится также код из приложения. Библиотека сохранит
-сессию в этом экземпляре `Account`. Подробнее в разделе [Авторизация и профиль](auth.md).
+Выпустите ключ на странице «API-ключи» в профиле Playerok и передайте его
+в `Account`. Площадка показывает ключ один раз, поэтому держите его в
+переменной окружения, а не в коде. Подробнее — в разделе
+[Авторизация и профиль](auth.md).
 
 `async with` закрывает HTTP-клиент и соединение WebSocket при завершении работы.
 
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         print(me.username)
 
@@ -41,7 +35,11 @@ asyncio.run(main())
 
 Без `async with` вызовите `await acc.aclose()` сами.
 
-## Без токена
+Вход по почте и cookie браузера устарел с 0.5.0: площадка его отключает.
+Что менять в уже написанном боте — в разделе
+[Авторизация и профиль](auth.md).
+
+## Без ключа
 
 Часть API публичная и работает анонимно: каталог, конфигурация Fragment,
 ставки кэшбэка, лотереи, гео.
@@ -52,7 +50,7 @@ async with Account() as acc:
         print(item.price, item.name)
 ```
 
-Методы, которым токен обязателен, падают с
+Методы, которым ключ обязателен, падают с
 {exc}`~PlayerokAPI.exceptions.AuthRequiredError` сразу, не тратя запрос
 на заведомый `401`.
 

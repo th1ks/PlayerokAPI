@@ -1,4 +1,4 @@
-"""Совместимость со старым интерфейсом авторизации. Используйте ``acc.auth_service``."""
+"""Совместимость со старым интерфейсом авторизации. Используйте API-ключ."""
 
 from __future__ import annotations
 
@@ -15,13 +15,14 @@ class AuthMethods:
     """Старый интерфейс входа с прежними типами результата.
 
     .. deprecated:: 0.4.0
-       Используйте ``Account.auth_service``. Все запросы уже идут через этот сервис.
+       Авторизуйтесь API-ключом: ``Account(api_key=...)``. Вход по почте
+       площадка отключает.
     """
 
     def __init__(self, rest: RestTransport, *, service: AuthServiceMethods | None = None) -> None:
         if service is None:
             warnings.warn(
-                "AuthMethods устарел с 0.4.0. Используйте AuthServiceMethods.",
+                "AuthMethods устарел с 0.4.0. Авторизуйтесь через Account(api_key=...).",
                 DeprecationWarning,
                 stacklevel=2,
             )
