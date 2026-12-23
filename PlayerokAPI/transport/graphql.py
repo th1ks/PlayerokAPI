@@ -45,10 +45,10 @@ class _Operation:
 
 
 class GraphQLTransport:
-    """POST на `/graphql` с разбором `errors` в исключения.
+    """POST на `/v2/graphql` с разбором `errors` в исключения.
 
-    Мутации с файлами уходят по спецификации graphql-multipart-request —
-    так же, как это делает фронт площадки.
+    Ключ уходит в заголовке `Authorization`. Мутации с файлами идут по
+    спецификации graphql-multipart-request — так же, как это делает фронт.
     """
 
     def __init__(self, http: HttpTransport, url: str = GRAPHQL_URL) -> None:
@@ -69,7 +69,7 @@ class GraphQLTransport:
         auth: bool = False,
     ) -> dict[str, Any]:
         """Выполнить операцию и вернуть содержимое `data`."""
-        if auth and not self._http.token:
+        if auth and not self._http.authorized:
             raise AuthRequiredError(operation_name or "graphql")
 
         # Незаданная переменная должна отсутствовать, а не приходить как null:
@@ -79,6 +79,9 @@ class GraphQLTransport:
             "apollo-require-preflight": "true",
             "x-gql-op": operation_name or "anonymous",
         }
+        bearer = self._http.bearer
+        if bearer:
+            headers["Authorization"] = f"Bearer {bearer}"
         if operation_name:
             headers["x-apollo-operation-name"] = operation_name
 

@@ -222,6 +222,7 @@ class ChatServiceListener:
         """Поток событий для своего цикла обработки."""
         if self._running:
             raise PlayerokError("Слушатель уже запущен")
+        # Сервис чатов живёт на другом хосте и API-ключ пока не принимает.
         if not self._account.token:
             raise AuthRequiredError("события сервиса чатов")
 

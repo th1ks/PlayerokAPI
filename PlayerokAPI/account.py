@@ -43,10 +43,22 @@ __all__ = ["Account"]
 
 
 class Account:
+    """Клиент Playerok. Авторизуется API-ключом аккаунта.
+
+    Ключ выпускается на странице «API-ключи» в профиле Playerok и
+    показывается один раз. Передайте его в ``api_key`` или держите в
+    переменной окружения — в код его вписывать незачем.
+
+    .. code-block:: python
+
+        acc = Account(api_key=os.environ["PLAYEROK_API_KEY"])
+    """
+
     def __init__(
         self,
         token: str | None = None,
         *,
+        api_key: str | None = None,
         user_agent: str = DEFAULT_USER_AGENT,
         timeout: float = 20.0,
         retries: int = 3,
@@ -57,12 +69,14 @@ class Account:
     ) -> None:
         if token:
             warnings.warn(
-                "Account(token=...) устарел с 0.4.0. Войдите по почте через acc.auth_service.",
+                "Account(token=...) устарел с 0.5.0: площадка отключает вход по cookie. "
+                "Выпустите API-ключ и передайте его в Account(api_key=...).",
                 DeprecationWarning,
                 stacklevel=2,
             )
         self.http = HttpTransport(
             token,
+            api_key=api_key,
             user_agent=user_agent,
             timeout=timeout,
             retries=retries,
@@ -93,41 +107,62 @@ class Account:
         self.payments = PaymentsMethods(self.graphql)
         self.notifications = NotificationsMethods(self.graphql, self.user_id)
         self._me: User | None = None
-        self._me_token: str | None = None
+        self._me_credential: str | None = None
 
     @property
     def auth(self) -> AuthMethods:
         """Совместимость с прежним интерфейсом входа.
 
         .. deprecated:: 0.4.0
-           Для входа и выхода используйте ``acc.auth_service``.
+           Вход по почте отключается площадкой. Авторизуйтесь API-ключом.
         """
         warnings.warn(
-            "acc.auth устарел с 0.4.0. Используйте acc.auth_service.",
+            "acc.auth устарел с 0.4.0. Авторизуйтесь через Account(api_key=...).",
             DeprecationWarning,
             stacklevel=2,
         )
         return self._auth
 
     @property
+    def api_key(self) -> str | None:
+        """API-ключ, которым авторизован клиент."""
+        return self.http.api_key
+
+    @api_key.setter
+    def api_key(self, value: str | None) -> None:
+        self.http.api_key = value
+        self._me = None
+        self._me_credential = None
+
+    @property
+    def authorized(self) -> bool:
+        """Есть ли чем авторизоваться: ключ либо сессия прежнего входа."""
+        return self.http.authorized
+
+    @property
     def token(self) -> str | None:
+        """Cookie прежнего входа.
+
+        .. deprecated:: 0.5.0
+           Используйте ``api_key``.
+        """
         return self.http.token
 
     @token.setter
     def token(self, value: str | None) -> None:
         if value:
             warnings.warn(
-                "Ручной вход через acc.token устарел с 0.4.0. Используйте acc.auth_service.",
+                "Ручной вход через acc.token устарел с 0.5.0. Задайте acc.api_key.",
                 DeprecationWarning,
                 stacklevel=2,
             )
         self.http.token = value
         self._me = None
-        self._me_token = None
+        self._me_credential = None
 
     @property
     def id(self) -> str | None:
-        return self._me.id if self._me and self._me_token == self.token else None
+        return self._me.id if self._me and self._me_credential == self.http.bearer else None
 
     async def user_id(self) -> str:
         """Идентификатор текущего аккаунта; при необходимости тянет профиль."""
@@ -138,7 +173,7 @@ class Account:
 
     async def get_me(self) -> User:
         self._me = await self.viewer.get_me()
-        self._me_token = self.token
+        self._me_credential = self.http.bearer
         return self._me
 
     async def send_message(self, chat_id: str, text: str) -> ChatMessage:

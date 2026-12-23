@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..common.endpoints import BASE_URLS, BEARER_SERVICES, FEATURE_FLAGS_URL, Service
+from ..common.endpoints import (
+    API_KEY_SERVICES,
+    BASE_URLS,
+    BEARER_SERVICES,
+    FEATURE_FLAGS_URL,
+    Service,
+)
 from ..common.utils import drop_none, encode_multipart, format_path, unwrap_envelope
 from ..exceptions import AuthRequiredError
 from .http import HttpTransport
@@ -25,6 +31,16 @@ class RestTransport:
     @property
     def http(self) -> HttpTransport:
         return self._http
+
+    def credential(self, service: Service) -> str | None:
+        """Чем авторизоваться в этом сервисе.
+
+        API-ключ уходит только на публичный API — так велит гайд площадки.
+        Остальным хостам достаётся cookie прежнего входа, если она есть.
+        """
+        if service in API_KEY_SERVICES:
+            return self._http.bearer
+        return self._http.token
 
     def url(self, service: Service, path: str, path_params: dict[str, Any] | None = None) -> str:
         base = BASE_URLS[service].rstrip("/")
@@ -51,15 +67,16 @@ class RestTransport:
         `/deals/create`, `/steam/*`, `/chats/uncensor-message` и другие ручки,
         отвечающие 415 на application/json.
 
-        `auth=True` означает, что без токена идти бессмысленно — такой вызов
+        `auth=True` означает, что без ключа идти бессмысленно — такой вызов
         падает сразу, не тратя сетевой round-trip на заведомый 401.
         """
-        if auth and not self._http.token:
+        credential = self.credential(service)
+        if auth and not credential:
             raise AuthRequiredError(f"{method} {path}")
 
         merged = dict(headers or {})
-        if service in BEARER_SERVICES and self._http.token:
-            merged.setdefault("Authorization", f"Bearer {self._http.token}")
+        if service in BEARER_SERVICES and credential:
+            merged.setdefault("Authorization", f"Bearer {credential}")
 
         content: bytes | None = None
         if form is not None or files:

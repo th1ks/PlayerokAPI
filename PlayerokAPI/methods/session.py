@@ -1,9 +1,10 @@
-"""Вход по e-mail, подтверждение 2FA и профиль через сервис авторизации Playerok."""
+"""Профиль, 2FA и устаревший вход по e-mail через сервис авторизации Playerok."""
 
 from __future__ import annotations
 
 import mimetypes
 import os
+import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -105,17 +106,24 @@ class AuthProfile:
 class AuthServiceMethods:
     """Вход, сессия, профиль и 2FA через `sapi.playerok.com`.
 
-    Клиент сохраняет сессию после подтверждения входа. Для её продления
-    вызовите ``refresh()``, для завершения на сервере — ``logout()``.
+    Вход по почте устарел с 0.5.0: публичный API авторизуется API-ключом,
+    а площадка отключает доступ по cookie. Методы входа оставлены для
+    совместимости и выдают ``DeprecationWarning``. Методы профиля, 2FA и
+    загрузки файлов работают как прежде — им нужна действующая сессия.
     """
 
     def __init__(self, rest: RestTransport) -> None:
         self._rest = rest
 
-    # --- вход --------------------------------------------------------------
+    # --- вход (устарел) ----------------------------------------------------
 
     async def send_otp(self, email: str) -> None:
-        """Отправить одноразовый код на e-mail."""
+        """Отправить одноразовый код на e-mail.
+
+        .. deprecated:: 0.5.0
+           Выпустите API-ключ и передайте его в ``Account(api_key=...)``.
+        """
+        _deprecated_login("send_otp")
         if not email:
             raise ValueError("Пустой e-mail")
         await self._rest.post(Service.AUTH, "/auth/v1/auth/send-otp", json={"email": email})
@@ -124,7 +132,11 @@ class AuthServiceMethods:
         """Подтвердить код: сохранить сессию либо вернуть сессию 2FA.
 
         Код — ровно шесть цифр, иначе сервер ответит 400.
+
+        .. deprecated:: 0.5.0
+           Выпустите API-ключ и передайте его в ``Account(api_key=...)``.
         """
+        _deprecated_login("confirm_otp")
         payload, response = await self._post(
             "/auth/v1/auth/confirm-otp", {"email": email, "otpCode": code}
         )
@@ -141,7 +153,12 @@ class AuthServiceMethods:
         return OtpResult(token=session.token or session.access_token, raw=payload)
 
     async def confirm_second_factor(self, session: str | OtpResult, code: str) -> SessionInfo:
-        """Завершить вход кодом из приложения-аутентификатора."""
+        """Завершить вход кодом из приложения-аутентификатора.
+
+        .. deprecated:: 0.5.0
+           Выпустите API-ключ и передайте его в ``Account(api_key=...)``.
+        """
+        _deprecated_login("confirm_second_factor")
         token = session.second_factor_token if isinstance(session, OtpResult) else session
         if not token:
             raise ValueError("Нужен токен сессии второго фактора")
@@ -156,7 +173,11 @@ class AuthServiceMethods:
         Возвращает None, если продлевать нечего: пары нет или она истекла,
         и нужен новый вход. Успех — 204 с новыми cookie и заголовками
         `X-Auth-*-Expires-At`.
+
+        .. deprecated:: 0.5.0
+           API-ключ не истекает по сессии: продлевать нечего.
         """
+        _deprecated_login("refresh")
         try:
             response = await self._rest.http.raw_request(
                 "POST", self._rest.url(Service.AUTH, "/auth/v1/auth/refresh")
@@ -166,7 +187,12 @@ class AuthServiceMethods:
         return self._save_session(response, refresh=True)
 
     async def logout(self) -> None:
-        """Закрыть сессию на сервере и забыть локальные cookie."""
+        """Закрыть сессию на сервере и забыть локальные cookie.
+
+        .. deprecated:: 0.5.0
+           Ключ отзывается на странице «API-ключи» в профиле Playerok.
+        """
+        _deprecated_login("logout")
         await self._rest.post(Service.AUTH, "/auth/v1/auth/logout", auth=True)
         self._rest.http.token = None
 
@@ -330,6 +356,15 @@ class AuthServiceMethods:
         session = SessionInfo.from_response(response)
         self._rest.http._accept_session(response.cookies, refresh=refresh)
         return session
+
+
+def _deprecated_login(name: str) -> None:
+    warnings.warn(
+        f"acc.auth_service.{name} устарел с 0.5.0: площадка отключает вход по cookie. "
+        "Выпустите API-ключ и передайте его в Account(api_key=...).",
+        DeprecationWarning,
+        stacklevel=3,
+    )
 
 
 def _dict(payload: Any, what: str) -> dict[str, Any]:

@@ -20,20 +20,13 @@ pip install PlayerokAPI
 
 ```python
 import asyncio
-from getpass import getpass
+import os
 
 from PlayerokAPI import Account
 
 
 async def main() -> None:
-    async with Account() as acc:
-        email = input("Почта Playerok > ").strip()
-        await acc.auth_service.send_otp(email)
-        code = getpass("Код из письма > ").strip()
-        result = await acc.auth_service.confirm_otp(email, code)
-        if result.requires_two_factor:
-            await acc.auth_service.confirm_second_factor(result, getpass("Код 2FA > ").strip())
-
+    async with Account(api_key=os.environ["PLAYEROK_API_KEY"]) as acc:
         me = await acc.get_me()
         print("Вошли как", me.username)
 
@@ -41,14 +34,18 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
+Ключ выпускается на странице «API-ключи» в профиле Playerok. Вход по почте
+и cookie браузера устарел с 0.5.0 — см. [Авторизация и профиль](guide/auth.md).
+
 ## С чего начать
 
 Если вы здесь впервые — идите по порядку:
 
-1. [Быстрый старт](guide/quickstart.md) — установка, вход, настройки клиента.
-2. [Авторизация и профиль](guide/auth.md) — что умеет аккаунт: профиль, баланс, 2FA.
-3. [Чаты](guide/chats.md) и [События](guide/events.md) — переписка и реакция на события.
-   Этого уже хватает на рабочего бота-автоответчика.
+1. [Быстрый старт](guide/quickstart.md) — установка, ключ, настройки клиента.
+2. [Авторизация и профиль](guide/auth.md) — как выпустить ключ и что умеет
+   аккаунт: профиль, баланс.
+3. [Чаты](guide/chats.md) и [События](guide/events.md) — переписка и реакция
+   на события. Этого уже хватает на рабочего бота-автоответчика.
 
 Дальше по надобности: [Каталог и товары](guide/catalog.md) про товары,
 [Сделки](guide/deals.md) про сделки и отзывы, [Деньги](guide/payments.md) про
