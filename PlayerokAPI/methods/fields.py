@@ -71,7 +71,7 @@ MESSAGE = f"""
 CHAT = f"""
     id type status unreadMessagesCounter bookmarked isTextingAllowed
     startedAt finishedAt
-    lastMessage {{ id text createdAt isRead event user {{ id username }} }}
+    lastMessage {{ id text createdAt isRead event user {{ id username }} deal {{ id }} }}
     participants {{ {USER} }}
     owner {{ {USER} }} agent {{ {USER} }}
     deals {{ id status direction hasProblem }}

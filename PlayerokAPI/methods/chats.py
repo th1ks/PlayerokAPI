@@ -77,7 +77,11 @@ class ChatsMethods:
         first: int = 20,
         after: str | None = None,
     ) -> Page[Chat]:
-        """Список чатов с фильтром `ChatFilter` и курсорной пагинацией."""
+        """Список чатов с фильтром `ChatFilter` и курсорной пагинацией.
+
+        Поля `unread` и `unanswered` площадка учитывает только для поддержки,
+        непрочитанные чаты ищите методом `unread`.
+        """
         filters = dict(filter or {})
 
         async def fetch(pagination: dict[str, Any]) -> Page[Chat]:
@@ -90,6 +94,10 @@ class ChatsMethods:
             return Page.from_connection(_object(data, "chats"), Chat)
 
         return await collect(fetch, first, after=after)
+
+    async def unread(self, *, scan: int = 240) -> list[Chat]:
+        """Чаты с непрочитанными сообщениями среди последних `scan`."""
+        return [chat for chat in await self.search(first=scan) if chat.unread_messages_counter]
 
     async def get(self, chat_id: str) -> Chat:
         """Получить чат по идентификатору."""
@@ -104,7 +112,7 @@ class ChatsMethods:
         return await self.get(chat_id) if chat_id else None
 
     async def count(self, filter: Mapping[str, Any] | None = None) -> int:
-        """Сколько чатов подходит под `ChatFilter` — например, непрочитанных."""
+        """Сколько чатов подходит под `ChatFilter`."""
         data = await self._graphql.execute(
             _COUNT, {"filter": dict(filter or {})}, operation_name="CountChats", auth=True
         )
