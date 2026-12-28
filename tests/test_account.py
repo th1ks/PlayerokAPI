@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 import httpx
 import pytest
@@ -8,7 +9,7 @@ import respx
 
 from PlayerokAPI import Account
 from PlayerokAPI.common.endpoints import BASE_URLS, GRAPHQL_URL, Service
-from PlayerokAPI.exceptions import TokenError
+from PlayerokAPI.exceptions import PlayerokError, TokenError
 from PlayerokAPI.transport import Upload
 
 PUBLIC = BASE_URLS[Service.PUBLIC]
@@ -17,13 +18,8 @@ BFF = BASE_URLS[Service.BFF]
 
 
 @respx.mock
-async def test_api_key_needs_no_login() -> None:
-    viewer = respx.get(f"{BFF}/viewer").mock(
-        return_value=httpx.Response(200, json={"id": "u1", "username": "alice"})
-    )
-    balance = respx.get(f"{BFF}/viewer/balance").mock(
-        return_value=httpx.Response(200, json={"available": 42})
-    )
+async def test_api_key_needs_no_login(mock_viewer: Callable[..., respx.Route]) -> None:
+    viewer = mock_viewer(id="u1", username="alice", balance={"available": 42})
 
     async with Account(api_key="key-1") as account:
         assert account.authorized and account.api_key == "key-1"
@@ -32,15 +28,65 @@ async def test_api_key_needs_no_login() -> None:
         me = await account.get_me()
         assert me.username == "alice"
         assert account.id == "u1"
+        assert me.balance is not None and me.balance.available == 42
         assert viewer.calls.last.request.headers["authorization"] == "Bearer key-1"
-        assert balance.called
+        assert viewer.call_count == 1  # баланс приходит тем же запросом
 
         account.api_key = "key-2"
         assert account.id is None  # профиль привязан к ключу, которым его получили
 
 
 @respx.mock
-async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.Response(200, json={"errors": [{"message": "нет записи"}], "data": None}),
+        httpx.Response(404, json={"message": "нет записи"}),
+        httpx.Response(500, json={"errors": [{"message": "нет записи"}]}),
+    ],
+)
+async def test_login_survives_incomplete_profile(failure: httpx.Response) -> None:
+    short = httpx.Response(200, json={"data": {"viewer": {"id": "u1", "username": "alice"}}})
+    route = respx.post(GRAPHQL_URL).mock(side_effect=[failure, short])
+
+    async with Account(api_key="key-1") as account:
+        me = await account.get_me()
+
+    assert (me.id, me.username, me.balance) == ("u1", "alice", None)
+    assert "balance" not in json.loads(route.calls.last.request.content)["query"]
+
+
+@respx.mock
+async def test_empty_viewer_means_rejected_key() -> None:
+    respx.post(GRAPHQL_URL).mock(return_value=httpx.Response(200, json={"data": {"viewer": None}}))
+
+    async with Account(api_key="bad") as account:
+        with pytest.raises(TokenError):
+            await account.get_me()
+        assert account.id is None
+
+
+@respx.mock
+async def test_balance_comes_from_graphql() -> None:
+    route = respx.post(GRAPHQL_URL).mock(
+        side_effect=[
+            httpx.Response(200, json={"data": {"viewer": {"balance": {"available": 7}}}}),
+            httpx.Response(200, json={"data": {"viewer": {"balance": None}}}),
+        ]
+    )
+
+    async with Account(api_key="key-1") as account:
+        assert (await account.get_balance()).available == 7
+        with pytest.raises(PlayerokError):
+            await account.get_balance()
+
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_otp_login_captures_cookie_and_uses_it_for_viewer(
+    mock_viewer: Callable[..., respx.Route],
+) -> None:
     send = respx.post(f"{AUTH}/send-otp").mock(return_value=httpx.Response(200, json={}))
     confirm = respx.post(f"{AUTH}/confirm-otp").mock(
         return_value=httpx.Response(
@@ -49,12 +95,7 @@ async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
             headers={"set-cookie": "token=new-token; Path=/; HttpOnly"},
         )
     )
-    viewer = respx.get(f"{BFF}/viewer").mock(
-        return_value=httpx.Response(200, json={"id": "u1", "username": "alice"})
-    )
-    balance = respx.get(f"{BFF}/viewer/balance").mock(
-        return_value=httpx.Response(200, json={"available": 42})
-    )
+    viewer = mock_viewer(id="u1", username="alice", balance={"available": 42})
     logout = respx.post(f"{AUTH}/logout").mock(return_value=httpx.Response(200, json={}))
 
     async with Account() as account:
@@ -73,7 +114,6 @@ async def test_otp_login_captures_cookie_and_uses_it_for_viewer() -> None:
         assert me.balance is not None and me.balance.available == 42
         assert account.id == "u1"
         assert viewer.calls.last.request.headers["authorization"] == "Bearer new-token"
-        assert balance.called
 
         await account.auth_service.logout()
         assert account.token is None
