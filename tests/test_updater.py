@@ -12,7 +12,18 @@ from PlayerokAPI import Account
 from PlayerokAPI.common.endpoints import GRAPHQL_URL
 from PlayerokAPI.exceptions import AuthRequiredError
 from PlayerokAPI.updater import EventType, Listener, MessageEvent, PollingRunner
+from PlayerokAPI.updater.chat_lookup import ChatLookup
 from PlayerokAPI.updater.subscriptions import SUBSCRIPTIONS
+
+
+@pytest.fixture(autouse=True)
+def _known_chat(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Поиск чата проверяется в test_chat_lookup, здесь сеть не нужна."""
+
+    async def find(self: ChatLookup, message: Any, *, fresh: bool = True) -> str:
+        return "ch1"
+
+    monkeypatch.setattr(ChatLookup, "find", find)
 
 
 class FakeWebSocket:
@@ -82,6 +93,7 @@ async def test_listener_dispatches_to_handler(acc: Account) -> None:
     assert len(seen) == 1
     assert seen[0].type is EventType.NEW_MESSAGE
     assert seen[0].text == "привет"
+    assert seen[0].chat_id == "ch1"
 
 
 async def test_listener_passes_empty_required_filter(acc: Account) -> None:

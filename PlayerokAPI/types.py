@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Generic, TypeVar
@@ -105,6 +106,9 @@ __all__ = [
 ]
 
 T = TypeVar("T")
+
+#: Служебное сообщение о сделке: весь текст — метка вида `{{ITEM_PAID}}`.
+_SYSTEM_TEXT = re.compile(r"\s*\{\{\s*([A-Z0-9_]+)\s*\}\}\s*")
 
 
 def _enum(cls: Any, value: Any) -> Any:
@@ -1459,7 +1463,7 @@ class ChatMessage:
     """Сообщение в чате.
 
     В схеме у сообщения нет поля с идентификатором чата, поэтому `chat_id`
-    проставляет библиотека — из запроса или из фильтра подписки.
+    проставляет библиотека: из запроса, а в событиях — поиском по списку чатов.
     """
 
     id: str
@@ -1489,8 +1493,19 @@ class ChatMessage:
 
     @property
     def is_system(self) -> bool:
-        """Системное сообщение: событие площадки, а не текст от человека."""
-        return self.event is not None or self.user is None
+        """Системное сообщение: событие площадки, а не текст от человека.
+
+        Уведомления о сделке приходят от имени её участника, их выдаёт
+        `system_code`.
+        """
+        return self.event is not None or self.user is None or self.system_code is not None
+
+    @property
+    def system_code(self) -> str | None:
+        """Метка уведомления о сделке: `ITEM_PAID`, `ITEM_SENT`, `DEAL_CONFIRMED`."""
+        # Без сделки такой текст мог набрать и сам собеседник.
+        match = _SYSTEM_TEXT.fullmatch(self.text or "") if self.deal else None
+        return match.group(1) if match else None
 
     @property
     def author_id(self) -> str | None:
@@ -1502,9 +1517,6 @@ class ChatMessage:
         by_user, to_user = data.get("eventByUser"), data.get("eventToUser")
         deal, item = data.get("deal"), data.get("item")
         transaction, file = data.get("transaction"), data.get("file")
-        if chat_id is None and isinstance(deal, dict):
-            chat = deal.get("chat")
-            chat_id = chat.get("id") if isinstance(chat, dict) else None
         return cls(
             id=data.get("id", ""),
             text=data.get("text"),

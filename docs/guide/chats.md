@@ -17,15 +17,24 @@ for chat in page:
 Фильтр соответствует `ChatFilter`:
 
 ```python
-await acc.chats.search(filter={"unread": True, "type": "PM"})
+await acc.chats.search(filter={"type": "PM"})
 await acc.chats.search(filter={"bookmarked": True})
+```
+
+Непрочитанные чаты ищет отдельный метод. Фильтр `unread` из схемы площадка
+учитывает только для поддержки, на обычном аккаунте он ничего не меняет:
+
+```python
+for chat in await acc.chats.unread():  # среди последних 240 чатов
+    print(chat.id, chat.unread_messages_counter)
+
+await acc.chats.unread(scan=1000)  # глубже, но и запросов больше
 ```
 
 Только число, без самой выборки:
 
 ```python
 (await acc.get_me()).unread_chats_counter  # как счётчик в шапке сайта
-await acc.chats.count({"unread": True})
 await acc.chats.count({"type": "PM"})  # любой фильтр ChatFilter
 ```
 
@@ -109,9 +118,14 @@ await acc.chats.mark_read(chat_id)
 начисление PL-токенов. У такого сообщения заполнено `event`, а автора
 может не быть вовсе.
 
+Уведомления о сделке устроены иначе: их текст — метка вида `{{ITEM_PAID}}`,
+а автором часто указан участник сделки. Метку отдаёт `system_code`:
+`ITEM_PAID`, `ITEM_SENT`, `DEAL_CONFIRMED`, `DEAL_ROLLED_BACK`,
+`DEAL_HAS_PROBLEM`, `DEAL_PROBLEM_RESOLVED`. `is_system` узнаёт и те и другие.
+
 ```python
 if message.is_system:
-    print("событие:", message.event)
+    print("событие:", message.event or message.system_code)
 else:
     print(message.user.username, message.text)
 ```

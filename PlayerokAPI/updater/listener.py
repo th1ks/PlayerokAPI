@@ -10,7 +10,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mappin
 from typing import TYPE_CHECKING, Any
 
 from ..exceptions import AuthRequiredError, PlayerokError
-from .events import Event, EventType
+from .chat_lookup import ChatLookup
+from .events import Event, EventType, MessageEvent
 from .subscriptions import SUBSCRIPTIONS, Subscription
 
 if TYPE_CHECKING:
@@ -56,6 +57,7 @@ class Listener:
         self._queue: asyncio.Queue[Event] = asyncio.Queue()
         self._tasks: list[asyncio.Task[None]] = []
         self._running = False
+        self._chats = ChatLookup(account)
 
         wanted = set(events) if events is not None else None
         self._subscriptions = tuple(
@@ -168,11 +170,21 @@ class Listener:
             async for data in stream:
                 payload = data.get(sub.root)
                 if isinstance(payload, dict):
-                    self._queue.put_nowait(sub.build(sub.event_type, payload))
+                    event = sub.build(sub.event_type, payload)
+                    if isinstance(event, MessageEvent) and event.message:
+                        event.message.chat_id = await self._chat_id(event)
+                    self._queue.put_nowait(event)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             logger.warning("Подписка %s остановлена: %s", sub.operation, exc)
+
+    async def _chat_id(self, event: MessageEvent) -> str | None:
+        """Чат сообщения: из фильтра подписки, иначе поиском."""
+        filtered = self._filters.get(event.type, {}).get("chatId")
+        if filtered or event.message is None:
+            return filtered
+        return await self._chats.find(event.message, fresh=event.type is EventType.NEW_MESSAGE)
 
     async def _dispatch(self, event: Event) -> None:
         for handler in self._handlers.get(event.type, []):
