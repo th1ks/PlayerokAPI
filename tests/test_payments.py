@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -182,9 +183,10 @@ async def test_verify_card(acc: Account) -> None:
 
 
 @respx.mock
-async def test_notification_channels_resolve_user_id(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer").mock(return_value=httpx.Response(200, json={"id": "u1"}))
-    respx.get(f"{BFF}/viewer/balance").mock(return_value=httpx.Response(200, json={"value": 0}))
+async def test_notification_channels_resolve_user_id(
+    acc: Account, mock_viewer: Callable[..., respx.Route]
+) -> None:
+    mock_viewer(id="u1")
     route = respx.post(GRAPHQL_URL).mock(
         return_value=gql(
             {"notificationProviders": [{"id": "TELEGRAM", "name": "Telegram", "enabled": True}]}
@@ -343,13 +345,10 @@ def test_message_edit_and_delete_are_gone(acc: Account) -> None:
 
 
 @respx.mock
-async def test_funds_protection_flag_from_viewer(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer").mock(
-        return_value=httpx.Response(
-            200, json={"id": "u1", "username": "seller", "isFundsProtectionActive": True}
-        )
-    )
-    respx.get(f"{BFF}/viewer/balance").mock(return_value=httpx.Response(200, json={"value": 0}))
+async def test_funds_protection_flag_from_viewer(
+    acc: Account, mock_viewer: Callable[..., respx.Route]
+) -> None:
+    mock_viewer(id="u1", username="seller", isFundsProtectionActive=True)
 
     me = await acc.get_me()
 
@@ -357,9 +356,10 @@ async def test_funds_protection_flag_from_viewer(acc: Account) -> None:
 
 
 @respx.mock
-async def test_funds_protection_flag_absent_means_off(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer").mock(return_value=httpx.Response(200, json={"id": "u1"}))
-    respx.get(f"{BFF}/viewer/balance").mock(return_value=httpx.Response(200, json={"value": 0}))
+async def test_funds_protection_flag_absent_means_off(
+    acc: Account, mock_viewer: Callable[..., respx.Route]
+) -> None:
+    mock_viewer(id="u1")
 
     assert (await acc.get_me()).is_funds_protection_active is False
 

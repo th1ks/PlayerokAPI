@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
@@ -18,7 +18,6 @@ from PlayerokAPI.updater.chat_service import ChatServiceListener, parse_chat_eve
 
 CHAT = BASE_URLS[Service.CHAT]
 PUBLIC = BASE_URLS[Service.PUBLIC]
-BFF = BASE_URLS[Service.BFF]
 
 MESSAGE = {
     "id": "m1",
@@ -296,12 +295,10 @@ def _publication(event_type: str, data: dict[str, Any], event_id: str) -> Public
 
 
 @respx.mock
-async def test_listener_subscribes_to_personal_channel_and_dedupes(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer").mock(
-        return_value=httpx.Response(
-            200, json={"id": "U1-ABC", "username": "me", "balance": {"value": 0}}
-        )
-    )
+async def test_listener_subscribes_to_personal_channel_and_dedupes(
+    acc: Account, mock_viewer: Callable[..., respx.Route]
+) -> None:
+    mock_viewer(id="U1-ABC", username="me")
     listener, fake = _listener(
         acc,
         [
