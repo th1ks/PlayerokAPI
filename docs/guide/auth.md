@@ -155,7 +155,7 @@ balance = await acc.get_balance()
 
 Если площадка не смогла отдать профиль целиком, `get_me()` вернёт только `id`
 и `username`, а `me.balance` будет `None`. Непринятый ключ — это
-{exc}`~PlayerokAPI.exceptions.TokenError`.
+{exc}`~PlayerokAPI.exceptions.UnauthorizedError`.
 
 ## Настройки аккаунта
 
