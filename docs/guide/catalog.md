@@ -235,6 +235,7 @@ item.quantity_sold  # сколько продано, только у своих 
 
 ```python
 from PlayerokAPI import ItemQuantityInput
+from PlayerokAPI.transport import Upload
 
 item = await acc.items.create(
     game_category_id=category.id,
@@ -247,8 +248,14 @@ item = await acc.items.create(
         min_order=37_000,
         stock=500_000,  # None — остаток не ограничен
     ),
+    data_fields={comment_field.id: "Напишите ник после оплаты"},
+    fields={"attributes": {"platform": "pc"}},  # опции из category.options
+    attachments=[Upload.from_path("coins.png")],
 )
 ```
+
+Если площадка отвечает «заполните все данные о товаре», заполните и поля
+`ITEM_DATA`, у которых `required` равно `False`: сервер может требовать и их.
 
 Остаток, цену шага и минимальный заказ меняет `set_quantity`. Что не
 передали, остаётся как было:
