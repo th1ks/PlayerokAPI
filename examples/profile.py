@@ -29,11 +29,9 @@ async def main() -> None:
         print(f"  отзывов:     {me.testimonial_counter}")
         print(f"  непрочитано: {me.unread_chats_counter}")
 
-        sales = await acc.deals.search(
-            filter={"direction": ItemDealDirection.OUT.value},
-            first=5,
-        )
-        print(f"\nПоследние продажи ({sales.total_count} всего):")
+        sold = {"direction": ItemDealDirection.OUT.value}
+        sales = await acc.deals.search(filter=sold, first=5)
+        print(f"\nПоследние продажи ({await acc.deals.count(sold)} всего):")
         for deal in sales:
             name = deal.item.name if deal.item else "—"
             print(f"  {deal.status}  {name}")

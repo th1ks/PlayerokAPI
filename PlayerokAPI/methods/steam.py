@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from ..common.endpoints import Service
@@ -13,6 +13,7 @@ from ..transport.graphql import GraphQLTransport
 from ..transport.rest import RestTransport
 from ..types import LimitRange, Page, SteamDeposit
 from . import fields
+from .paging import collect, own_filter
 
 __all__ = ["SteamMethods"]
 
@@ -41,13 +42,19 @@ class SteamMethods:
     для них пока только заглушки с откатом на те же запросы.
     """
 
-    def __init__(self, rest: RestTransport, graphql: GraphQLTransport | None = None) -> None:
+    def __init__(
+        self,
+        rest: RestTransport,
+        graphql: GraphQLTransport,
+        resolve_user_id: Callable[[], Awaitable[str]],
+    ) -> None:
         self._rest = rest
         self._graphql = graphql
+        self._resolve_user_id = resolve_user_id
 
     async def is_available(self) -> bool:
         """Работает ли пополнение Steam сейчас."""
-        data = await self._gql().execute(_DISABLED, operation_name="SteamServiceDisabled")
+        data = await self._graphql.execute(_DISABLED, operation_name="SteamServiceDisabled")
         return not data.get("steamServiceDisabled")
 
     async def deposit_limits(self) -> LimitRange:
@@ -65,21 +72,21 @@ class SteamMethods:
         after: str | None = None,
     ) -> Page[SteamDeposit]:
         """Свои пополнения с фильтром `SteamDepositFilter`."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._gql().execute(
-            _DEPOSITS,
-            {
-                "filter": dict(filter or {}),
-                "pagination": drop_none({"first": first, "after": after}),
-            },
-            operation_name="SteamDeposits",
-            auth=True,
-        )
-        connection = data.get("steamDeposits")
-        if not isinstance(connection, dict):
-            raise PlayerokError("Пустой или неожиданный ответ steamDeposits")
-        return Page.from_connection(connection, SteamDeposit)
+        filters = await own_filter(filter, self._resolve_user_id)
+
+        async def fetch(pagination: dict[str, Any]) -> Page[SteamDeposit]:
+            data = await self._graphql.execute(
+                _DEPOSITS,
+                {"filter": filters, "pagination": pagination},
+                operation_name="SteamDeposits",
+                auth=True,
+            )
+            connection = data.get("steamDeposits")
+            if not isinstance(connection, dict):
+                raise PlayerokError("Пустой или неожиданный ответ steamDeposits")
+            return Page.from_connection(connection, SteamDeposit)
+
+        return await collect(fetch, first, after=after)
 
     async def deposit(self, deposit_id: str) -> SteamDeposit:
         """Одно пополнение по идентификатору."""
@@ -95,7 +102,7 @@ class SteamMethods:
 
     async def deposit_logs(self, deposit_id: str) -> list[dict[str, Any]]:
         """Журнал статусов пополнения: `PROCESSING`, `CONFIRMED`, `FAILED`."""
-        data = await self._gql().execute(
+        data = await self._graphql.execute(
             _DEPOSIT_LOGS, {"id": deposit_id}, operation_name="SteamDepositLogs", auth=True
         )
         logs = data.get("steamDepositLogs")
@@ -105,13 +112,8 @@ class SteamMethods:
 
     async def deposits_count(self) -> int:
         """Сколько пополнений Steam проведено на площадке за всё время."""
-        data = await self._gql().execute(_COUNT, operation_name="TotalSteamDepositsCount")
+        data = await self._graphql.execute(_COUNT, operation_name="TotalSteamDepositsCount")
         return to_int(data.get("totalSteamDepositsCount"), 0) or 0
-
-    def _gql(self) -> GraphQLTransport:
-        if self._graphql is None:
-            raise PlayerokError("Нужен GraphQL-транспорт")
-        return self._graphql
 
     async def currency_rate(self, from_currency: str, to_currency: str | None = None) -> Any:
         """Курс конвертации для пополнения."""

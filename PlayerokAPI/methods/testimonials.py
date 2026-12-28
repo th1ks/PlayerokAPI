@@ -10,6 +10,7 @@ from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport
 from ..types import Page, Testimonial
 from . import fields
+from .paging import collect
 
 __all__ = ["TestimonialsMethods"]
 
@@ -57,18 +58,15 @@ class TestimonialsMethods:
         after: str | None = None,
     ) -> Page[Testimonial]:
         """Отзывы с фильтром `TestimonialFilter` и курсорной пагинацией."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._graphql.execute(
-            _SEARCH,
-            {
-                "filter": dict(filter or {}),
-                "sort": dict(sort) if sort else None,
-                "pagination": drop_none({"first": first, "after": after}),
-            },
-            operation_name="Testimonials",
-        )
-        return Page.from_connection(_object(data, "testimonials"), Testimonial)
+        variables = {"filter": dict(filter or {}), "sort": dict(sort) if sort else None}
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Testimonial]:
+            data = await self._graphql.execute(
+                _SEARCH, {**variables, "pagination": pagination}, operation_name="Testimonials"
+            )
+            return Page.from_connection(_object(data, "testimonials"), Testimonial)
+
+        return await collect(fetch, first, after=after)
 
     async def count(self, filter: Mapping[str, Any] | None = None) -> int:
         """Сколько отзывов подходит под `TestimonialFilter`."""

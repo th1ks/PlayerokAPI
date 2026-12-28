@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 from ..common.endpoints import Service
@@ -27,6 +27,7 @@ from ..types import (
 )
 from . import fields
 from .items import data_field_inputs, reveal, reveal_events
+from .paging import collect, own_filter
 
 __all__ = ["DealsMethods"]
 
@@ -42,6 +43,11 @@ query Deals($pagination: Pagination, $filter: ItemDealFilter!, $sort: Sort) {{
 }}
 """
 _GET = f"query Deal($id: UUID!) {{ deal(id: $id) {{ {_FIELDS} }} }}"
+_CREATE = f"""
+mutation CreateDeal($input: CreateItemDealInput!) {{
+    createDeal(input: $input) {{ {fields.TRANSACTION} }}
+}}
+"""
 _PROBLEM_TYPES = f"""
 query MessageTemplates($pagination: Pagination, $filter: MessageTemplateFilter!) {{
     messageTemplates(pagination: $pagination, filter: $filter) {{
@@ -97,9 +103,15 @@ query DealsWithDeposits($pagination: Pagination, $filter: UnifiedPurchaseFilter!
 
 
 class DealsMethods:
-    def __init__(self, graphql: GraphQLTransport, rest: RestTransport) -> None:
+    def __init__(
+        self,
+        graphql: GraphQLTransport,
+        rest: RestTransport,
+        resolve_user_id: Callable[[], Awaitable[str]],
+    ) -> None:
         self._graphql = graphql
         self._rest = rest
+        self._resolve_user_id = resolve_user_id
 
     async def search(
         self,
@@ -109,20 +121,22 @@ class DealsMethods:
         first: int = 20,
         after: str | None = None,
     ) -> Page[Deal]:
-        """Список сделок с фильтром `ItemDealFilter` и курсорной пагинацией."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._graphql.execute(
-            _SEARCH,
-            {
-                "filter": dict(filter or {}),
-                "sort": dict(sort) if sort else None,
-                "pagination": drop_none({"first": first, "after": after}),
-            },
-            operation_name="Deals",
-            auth=True,
-        )
-        return Page.from_connection(_object(data, "deals"), Deal)
+        """Список сделок с фильтром `ItemDealFilter` и курсорной пагинацией.
+
+        `userId` по умолчанию — свой: без него площадка запрос не принимает.
+        """
+        variables = {
+            "filter": await own_filter(filter, self._resolve_user_id),
+            "sort": dict(sort) if sort else None,
+        }
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Deal]:
+            data = await self._graphql.execute(
+                _SEARCH, {**variables, "pagination": pagination}, operation_name="Deals", auth=True
+            )
+            return Page.from_connection(_object(data, "deals"), Deal)
+
+        return await collect(fetch, first, after=after)
 
     async def get(self, deal_id: str) -> Deal:
         """Получить сделку по идентификатору."""
@@ -130,9 +144,12 @@ class DealsMethods:
         return Deal.from_dict(_object(data, "deal"))
 
     async def count(self, filter: Mapping[str, Any] | None = None) -> int:
-        """Сколько сделок подходит под `ItemDealFilter`."""
+        """Сколько своих сделок подходит под `ItemDealFilter`."""
         data = await self._graphql.execute(
-            _COUNT, {"filter": dict(filter or {})}, operation_name="CountDeals", auth=True
+            _COUNT,
+            {"filter": await own_filter(filter, self._resolve_user_id)},
+            operation_name="CountDeals",
+            auth=True,
         )
         return to_int(data.get("countDeals"), 0) or 0
 
@@ -152,8 +169,6 @@ class DealsMethods:
         звёзд Telegram. `types` сужает до нужных видов, `status` —
         до активных или завершённых.
         """
-        if first < 1:
-            raise ValueError("first должен быть положительным")
         filters = dict(filter or {})
         filters.update(
             drop_none(
@@ -163,30 +178,34 @@ class DealsMethods:
                 }
             )
         )
-        data = await self._graphql.execute(
-            _PURCHASES,
-            {
-                "filter": filters,
-                "sort": dict(sort) if sort else None,
-                "pagination": drop_none({"first": first, "after": after}),
-            },
-            operation_name="DealsWithDeposits",
-            auth=True,
-        )
-        connection = _object(data, "dealsWithDeposits")
-        info = connection.get("pageInfo") or {}
-        return Page(
-            items=[
-                Purchase.from_dict(edge)
-                for edge in (connection.get("edges") or [])
-                if isinstance(edge, dict)
-            ],
-            total_count=to_int(connection.get("totalCount"), 0) or 0,
-            has_next_page=bool(info.get("hasNextPage")),
-            has_previous_page=bool(info.get("hasPreviousPage")),
-            start_cursor=info.get("startCursor"),
-            end_cursor=info.get("endCursor"),
-        )
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Purchase]:
+            data = await self._graphql.execute(
+                _PURCHASES,
+                {
+                    "filter": filters,
+                    "sort": dict(sort) if sort else None,
+                    "pagination": pagination,
+                },
+                operation_name="DealsWithDeposits",
+                auth=True,
+            )
+            connection = _object(data, "dealsWithDeposits")
+            info = connection.get("pageInfo") or {}
+            return Page(
+                items=[
+                    Purchase.from_dict(edge)
+                    for edge in (connection.get("edges") or [])
+                    if isinstance(edge, dict)
+                ],
+                total_count=to_int(connection.get("totalCount"), 0) or 0,
+                has_next_page=bool(info.get("hasNextPage")),
+                has_previous_page=bool(info.get("hasPreviousPage")),
+                start_cursor=info.get("startCursor"),
+                end_cursor=info.get("endCursor"),
+            )
+
+        return await collect(fetch, first, after=after)
 
     async def create(
         self,
@@ -196,15 +215,25 @@ class DealsMethods:
         comment_from_buyer: str | None = None,
         confirmation_code: str | None = None,
         obtaining_fields: Mapping[str, str] | None = None,
+        quantity: int | None = None,
+        expected_amount_minor: int | None = None,
         extra: Mapping[str, Any] | None = None,
     ) -> Transaction:
-        """Купить товар через REST. Запрос отправляется один раз без автоповтора.
+        """Купить товар. Запрос отправляется один раз без автоповтора.
 
         `obtaining_fields` — данные для передачи товара по идентификаторам
         полей категории (`games.data_fields` с типом `OBTAINING_DATA`).
+
+        `quantity` — сколько единиц количественного товара купить,
+        `expected_amount_minor` — на какую сумму в копейках вы рассчитываете;
+        её считает `item.quantity.total_minor(quantity)`.
         """
         if not item_id or not transaction_provider_id:
             raise ValueError("Нужны item_id и transaction_provider_id")
+        if quantity is not None and quantity < 1:
+            raise ValueError("quantity должно быть положительным")
+        if expected_amount_minor is not None and quantity is None:
+            raise ValueError("expected_amount_minor задаётся вместе с quantity")
         body = dict(extra or {})
         body.update(
             drop_none(
@@ -214,9 +243,18 @@ class DealsMethods:
                     "commentFromBuyer": comment_from_buyer,
                     "confirmationCode": confirmation_code,
                     "obtainingFields": data_field_inputs(obtaining_fields),
+                    "quantity": quantity,
+                    "expectedAmountMinor": expected_amount_minor,
                 }
             )
         )
+        if quantity is not None:
+            # quantity описан только в схеме GraphQL. REST-ручка могла бы молча
+            # его отбросить и продать минимальный заказ.
+            data = await self._graphql.execute(
+                _CREATE, {"input": body}, operation_name="CreateDeal", auth=True
+            )
+            return Transaction.from_dict(_object(data, "createDeal"))
         payload = await self._rest.post(
             Service.PUBLIC,
             "/deals/create",
@@ -238,16 +276,17 @@ class DealsMethods:
             if finished
             else MessageTemplateType.ACTIVE_DEAL_PROBLEM
         )
-        data = await self._graphql.execute(
-            _PROBLEM_TYPES,
-            {"pagination": {"first": 100}, "filter": {"type": template_type.value}},
-            operation_name="MessageTemplates",
-            auth=True,
-        )
-        page: Page[MessageTemplate] = Page.from_connection(
-            _object(data, "messageTemplates"), MessageTemplate
-        )
-        return page.items
+
+        async def fetch(pagination: dict[str, Any]) -> Page[MessageTemplate]:
+            data = await self._graphql.execute(
+                _PROBLEM_TYPES,
+                {"pagination": pagination, "filter": {"type": template_type.value}},
+                operation_name="MessageTemplates",
+                auth=True,
+            )
+            return Page.from_connection(_object(data, "messageTemplates"), MessageTemplate)
+
+        return (await collect(fetch, None)).items
 
     async def report_problem(self, deal_id: str, problem_type_id: str, description: str) -> Deal:
         """Пожаловаться на проблему по сделке.

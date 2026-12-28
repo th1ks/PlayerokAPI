@@ -15,8 +15,9 @@ from ..enums import (
 )
 from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport
-from ..types import BankCard, PaymentMethod, PaymentProvider, SbpBank
+from ..types import BankCard, Page, PaymentMethod, PaymentProvider, SbpBank
 from . import fields
+from .paging import collect
 
 __all__ = ["PaymentsMethods"]
 
@@ -26,7 +27,6 @@ _PROVIDER = f"""
     id name description fee minFeeAmount currency {_LIMITS}
     paymentMethods {{ {_METHOD} }}
 """
-_CARD = "id cardFirstSix cardLastFour cardType status isChosen userId"
 
 _PROVIDERS = f"""
 query TransactionProviders($filter: TransactionProviderFilter!) {{
@@ -41,7 +41,7 @@ query TransactionPaymentMethods($filter: TransactionPaymentMethodFilter!) {{
 _CARDS = f"""
 query VerifiedCards($filter: CardFilter, $pagination: Pagination) {{
     verifiedCards(filter: $filter, pagination: $pagination) {{
-        edges {{ node {{ {_CARD} }} }}
+        edges {{ node {{ {fields.BANK_CARD} }} }}
         pageInfo {{ {fields.PAGE_INFO} }}
         totalCount
     }}
@@ -168,25 +168,20 @@ class PaymentsMethods:
 
     async def cards(self, *, user_id: str | None = None, first: int = 20) -> list[BankCard]:
         """Привязанные карты."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._graphql.execute(
-            _CARDS,
-            {
-                "filter": drop_none({"userId": user_id}),
-                "pagination": {"first": first},
-            },
-            operation_name="VerifiedCards",
-            auth=True,
-        )
-        connection = data.get("verifiedCards")
-        if not isinstance(connection, dict):
-            raise PlayerokError("Пустой или неожиданный ответ verifiedCards")
-        return [
-            BankCard.from_dict(edge["node"])
-            for edge in (connection.get("edges") or [])
-            if isinstance(edge, dict) and isinstance(edge.get("node"), dict)
-        ]
+
+        async def fetch(pagination: dict[str, Any]) -> Page[BankCard]:
+            data = await self._graphql.execute(
+                _CARDS,
+                {"filter": drop_none({"userId": user_id}), "pagination": pagination},
+                operation_name="VerifiedCards",
+                auth=True,
+            )
+            connection = data.get("verifiedCards")
+            if not isinstance(connection, dict):
+                raise PlayerokError("Пустой или неожиданный ответ verifiedCards")
+            return Page.from_connection(connection, BankCard)
+
+        return (await collect(fetch, first)).items
 
     async def set_chosen_card(self, card_id: str) -> bool:
         """Сделать карту основной для выплат."""

@@ -20,7 +20,6 @@ from PlayerokAPI.exceptions import PlayerokError
 
 BFF = BASE_URLS[Service.BFF]
 PUBLIC = BASE_URLS[Service.PUBLIC]
-AUTH_2FA = BASE_URLS[Service.AUTH] + "/auth/v1/viewer/two-factor"
 
 
 def gql(data: dict[str, Any]) -> httpx.Response:
@@ -214,70 +213,9 @@ async def test_notification_enable(acc: Account) -> None:
 @respx.mock
 async def test_telegram_bot_link(acc: Account) -> None:
     respx.post(GRAPHQL_URL).mock(
-        return_value=gql({"getTelegramBotLink": {"subscribeURL": "https://t.me/bot?start=x"}})
+        return_value=gql({"generateTelegramBotLink": {"subscribeURL": "https://t.me/bot?start=x"}})
     )
-    assert await acc.notifications.telegram_bot_link() == "https://t.me/bot?start=x"
-
-
-# --- остаток viewer ------------------------------------------------------
-
-
-@respx.mock
-async def test_viewer_chosen_card(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer/chosen-card").mock(
-        return_value=httpx.Response(200, json={"id": "c1", "cardLastFour": "1234"})
-    )
-    card = await acc.viewer.chosen_card()
-    assert card is not None and card.last_four == "1234"
-
-
-@respx.mock
-async def test_viewer_chosen_card_absent(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer/chosen-card").mock(return_value=httpx.Response(200, json=None))
-    assert await acc.viewer.chosen_card() is None
-
-
-@respx.mock
-async def test_two_factor_flow(acc: Account) -> None:
-    request = respx.post(f"{AUTH_2FA}/email-code").mock(
-        return_value=httpx.Response(200, json={"sent": True})
-    )
-    verify = respx.post(f"{AUTH_2FA}/setup").mock(
-        return_value=httpx.Response(200, json={"token": "t-1"})
-    )
-    confirm = respx.put(AUTH_2FA).mock(return_value=httpx.Response(200, json={"enabled": True}))
-
-    with pytest.warns(DeprecationWarning, match="auth_service.request_two_factor_email_code"):
-        await acc.viewer.request_two_factor_email_code()
-    with pytest.warns(DeprecationWarning, match="auth_service.setup_two_factor"):
-        token = (await acc.viewer.verify_two_factor_email_code("123456"))["token"]
-    with pytest.warns(DeprecationWarning, match="auth_service.confirm_two_factor"):
-        await acc.viewer.confirm_two_factor(token, "654321")
-
-    assert request.called
-    assert json.loads(verify.calls.last.request.content) == {"code": "123456"}
-    assert json.loads(confirm.calls.last.request.content) == {
-        "token": "t-1",
-        "totpCode": "654321",
-    }
-
-
-@respx.mock
-async def test_legacy_viewer_two_factor_status_and_disable(acc: Account) -> None:
-    respx.get(AUTH_2FA).respond(200, json={"status": "ENABLED"})
-    disable = respx.delete(AUTH_2FA).respond(204)
-    with pytest.warns(DeprecationWarning, match="auth_service.two_factor"):
-        assert (await acc.viewer.two_factor())["status"] == "ENABLED"
-    with pytest.warns(DeprecationWarning, match="auth_service.disable_two_factor"):
-        await acc.viewer.disable_two_factor(code="123456")
-    assert json.loads(disable.calls.last.request.content) == {"code": "123456"}
-
-
-async def test_two_factor_validates_input(acc: Account) -> None:
-    with pytest.raises(ValueError):
-        await acc.auth_service.setup_two_factor("")
-    with pytest.raises(ValueError):
-        await acc.auth_service.confirm_two_factor("t", "")
+    assert await acc.notifications.generate_telegram_bot_link() == "https://t.me/bot?start=x"
 
 
 # --- проблемы по сделке --------------------------------------------------

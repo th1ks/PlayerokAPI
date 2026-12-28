@@ -54,7 +54,7 @@ class FakeCentrifugo:
 
 @pytest.fixture
 async def http() -> AsyncIterator[HttpTransport]:
-    transport = HttpTransport("tok", retries=0)
+    transport = HttpTransport(retries=0)
     yield transport
     await transport.aclose()
 

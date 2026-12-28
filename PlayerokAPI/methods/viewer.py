@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import logging
-import warnings
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from ..common.endpoints import Service
 from ..common.utils import drop_none, to_int
 from ..exceptions import GraphQLError, NotFoundError, PlayerokError, ServerError, TokenError
 from ..transport import GraphQLTransport, RestTransport, Upload
-from ..types import BankCard, User, UserBalance, UserProfile
+from ..types import BankCard, NotificationChannel, User, UserBalance, UserIdentity, UserProfile
 from . import fields
-from .session import AuthServiceMethods
+from .notifications import NotificationsMethods
 
 __all__ = ["ViewerMethods"]
 
@@ -28,6 +28,7 @@ _PROFILE_FIELDS = f"""
     supportChatId systemChatId
 """
 _BALANCE_FIELDS = "id value available frozen pendingIncome withdrawable totalWithdrawable"
+_IDENTITY_FIELDS = "id provider displayName remoteId deletedAt"
 _VIEWER = f"""
 query viewer {{
     viewer {{
@@ -35,13 +36,15 @@ query viewer {{
         isBlocked isVerified isVip hasFrozenBalance hasConfirmedPhoneNumber
         hasEnabledNotifications isFundsProtectionActive canPublishItems approvedSeller
         unreadChatsCounter testimonialCounter supportChatId systemChatId
-        identities {{ id provider displayName remoteId deletedAt }}
+        identities {{ {_IDENTITY_FIELDS} }}
         balance {{ {_BALANCE_FIELDS} }}
         profile {{ {_PROFILE_FIELDS} }}
     }}
 }}
 """
 _VIEWER_SHORT = "query viewer { viewer { id username } }"
+_VIEWER_IDENTITIES = f"query viewer {{ viewer {{ identities {{ {_IDENTITY_FIELDS} }} }} }}"
+_VIEWER_CARD = f"query viewer {{ viewer {{ chosenVerifiedCard {{ {fields.BANK_CARD} }} }} }}"
 _VIEWER_BALANCE = f"query viewerBalance {{ viewer {{ balance {{ {_BALANCE_FIELDS} }} }} }}"
 # `user` отдаёт union: свой профиль приходит как User, чужой — как UserFragment.
 _GET_USER = f"""
@@ -66,12 +69,11 @@ class ViewerMethods:
         self,
         rest: RestTransport,
         graphql: GraphQLTransport,
-        *,
-        auth_service: AuthServiceMethods | None = None,
+        resolve_user_id: Callable[[], Awaitable[str]],
     ) -> None:
         self._rest = rest
         self._graphql = graphql
-        self._auth_service = auth_service if auth_service is not None else AuthServiceMethods(rest)
+        self._resolve_user_id = resolve_user_id
 
     async def get_me(self) -> User:
         """Получить профиль и доступный баланс.
@@ -158,23 +160,6 @@ class ViewerMethods:
             to_int(limits.get("maxDealsCount"), 0) or 0,
         )
 
-    async def unread_chats_count(self) -> int:
-        """Сколько чатов с непрочитанными сообщениями."""
-        payload = await self._rest.get(Service.BFF, "/viewer/chats/unread-count", auth=True)
-        if not isinstance(payload, dict):
-            raise PlayerokError("Неожиданный ответ счётчика непрочитанных")
-        return to_int(payload.get("count"), 0) or 0
-
-    async def is_username_taken(self, username: str) -> bool:
-        payload = await self._rest.get(
-            Service.PUBLIC,
-            "/viewer/username-availability",
-            params={"username": username},
-        )
-        if not isinstance(payload, dict) or not isinstance(payload.get("isTaken"), bool):
-            raise PlayerokError("Неожиданный ответ проверки имени")
-        return payload["isTaken"]
-
     async def register_username(self, username: str) -> User:
         payload = await self._rest.post(
             Service.BFF,
@@ -186,55 +171,19 @@ class ViewerMethods:
             raise PlayerokError("Неожиданный ответ регистрации")
         return User.from_dict(payload)
 
-    async def config(self) -> dict[str, Any]:
-        """Настройки аккаунта, которыми фронт управляет интерфейсом."""
-        return _dict(await self._rest.get(Service.BFF, "/viewer/config", auth=True), "config")
+    async def notifications(self) -> list[NotificationChannel]:
+        """Каналы уведомлений и их состояние. То же, что `acc.notifications.channels`."""
+        return await NotificationsMethods(self._graphql, self._resolve_user_id).channels()
 
-    async def notifications(self) -> Any:
-        """Состояние уведомлений."""
-        return await self._rest.get(Service.BFF, "/viewer/notifications", auth=True)
-
-    async def bindings(self) -> Any:
+    async def bindings(self) -> list[UserIdentity]:
         """Привязанные способы входа: почта, соцсети, телефон."""
-        return await self._rest.get(Service.BFF, "/viewer/bindings", auth=True)
+        identities = (await self._viewer(_VIEWER_IDENTITIES, "viewer")).get("identities")
+        return [UserIdentity.from_dict(item) for item in identities or [] if isinstance(item, dict)]
 
     async def chosen_card(self) -> BankCard | None:
         """Карта, выбранная для выплат."""
-        payload = await self._rest.get(Service.BFF, "/viewer/chosen-card", auth=True)
-        return BankCard.from_dict(payload) if isinstance(payload, dict) and payload else None
-
-    def _warn_two_factor(self, method: str, replacement: str | None = None) -> None:
-        warnings.warn(
-            f"acc.viewer.{method} устарел с 0.4.0. "
-            f"Используйте acc.auth_service.{replacement or method}.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-
-    async def two_factor(self) -> Any:
-        """Устарело. Используйте ``auth_service.two_factor()``."""
-        self._warn_two_factor("two_factor")
-        return await self._auth_service.two_factor()
-
-    async def request_two_factor_email_code(self) -> Any:
-        """Устарело. Используйте ``auth_service.request_two_factor_email_code()``."""
-        self._warn_two_factor("request_two_factor_email_code")
-        return await self._auth_service.request_two_factor_email_code()
-
-    async def verify_two_factor_email_code(self, code: str) -> Any:
-        """Устарело. Используйте ``auth_service.setup_two_factor(code)``."""
-        self._warn_two_factor("verify_two_factor_email_code", "setup_two_factor")
-        return await self._auth_service.setup_two_factor(code)
-
-    async def confirm_two_factor(self, token: str, totp_code: str) -> Any:
-        """Устарело. Используйте ``auth_service.confirm_two_factor(token, totp_code)``."""
-        self._warn_two_factor("confirm_two_factor")
-        return await self._auth_service.confirm_two_factor(token, totp_code)
-
-    async def disable_two_factor(self, **body: Any) -> Any:
-        """Устарело. Используйте ``auth_service.disable_two_factor()``."""
-        self._warn_two_factor("disable_two_factor")
-        return await self._auth_service.disable_two_factor(**body)
+        card = (await self._viewer(_VIEWER_CARD, "viewer")).get("chosenVerifiedCard")
+        return BankCard.from_dict(card) if isinstance(card, dict) else None
 
     async def set_funds_protection(self, active: bool, confirmation_code: str) -> bool:
         """Включить или выключить защиту средств.

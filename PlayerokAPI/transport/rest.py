@@ -7,7 +7,6 @@ from typing import Any
 from ..common.endpoints import (
     API_KEY_SERVICES,
     BASE_URLS,
-    BEARER_SERVICES,
     FEATURE_FLAGS_URL,
     Service,
 )
@@ -36,11 +35,9 @@ class RestTransport:
         """Чем авторизоваться в этом сервисе.
 
         API-ключ уходит только на публичный API — так велит гайд площадки.
-        Остальным хостам достаётся cookie прежнего входа, если она есть.
+        Для остальных хостов — None.
         """
-        if service in API_KEY_SERVICES:
-            return self._http.bearer
-        return self._http.token
+        return self._http.api_key if service in API_KEY_SERVICES else None
 
     def url(self, service: Service, path: str, path_params: dict[str, Any] | None = None) -> str:
         base = BASE_URLS[service].rstrip("/")
@@ -72,10 +69,11 @@ class RestTransport:
         """
         credential = self.credential(service)
         if auth and not credential:
-            raise AuthRequiredError(f"{method} {path}")
+            reason = "" if service in API_KEY_SERVICES else f": {service.value} его не принимает"
+            raise AuthRequiredError(f"{method} {path}{reason}")
 
         merged = dict(headers or {})
-        if service in BEARER_SERVICES and credential:
+        if credential:
             merged.setdefault("Authorization", f"Bearer {credential}")
 
         content: bytes | None = None

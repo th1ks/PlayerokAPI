@@ -14,7 +14,7 @@ from typing import Any
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed
 
-from ..common.endpoints import TOKEN_COOKIE, WEB_ORIGIN, WS_URL
+from ..common.endpoints import WEB_ORIGIN, WS_URL
 from ..exceptions import GraphQLError, WebSocketError
 from .http import HttpTransport
 
@@ -148,9 +148,6 @@ class WebSocketTransport:
             "Origin": WEB_ORIGIN,
             "User-Agent": self._http.client.headers.get("User-Agent", ""),
         }
-        # Ключ площадка ждёт в connection_init; cookie нужны только старому входу.
-        if self._http.api_key is None and self._http.token:
-            headers["Cookie"] = f"{TOKEN_COOKIE}={self._http.token}"
 
         try:
             conn = await connect(
@@ -186,10 +183,8 @@ class WebSocketTransport:
             "x-gql-path": "PlayerokAPI",
             "x-timezone-offset": 0,
         }
-        if self._http.bearer:
-            params["Authorization"] = f"Bearer {self._http.bearer}"
-        if self._http.api_key is None and self._http.token:
-            params["token"] = self._http.token
+        if self._http.api_key:
+            params["Authorization"] = f"Bearer {self._http.api_key}"
         return params
 
     def _spawn(self, coro: Coroutine[Any, Any, Any], name: str) -> None:

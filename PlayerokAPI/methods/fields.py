@@ -7,15 +7,18 @@
 from __future__ import annotations
 
 __all__ = [
+    "BANK_CARD",
     "CHAT",
     "DATA_FIELD",
     "DATA_FIELD_VALUE",
     "DATA_MASK",
     "DEAL",
+    "DEAL_QUANTITY",
     "DEAL_WARNING",
     "FRAGMENT_DEPOSIT",
     "ITEM",
     "ITEM_PROFILE",
+    "ITEM_QUANTITY",
     "MESSAGE",
     "PAGE_INFO",
     "REVEAL_INFO",
@@ -28,6 +31,8 @@ __all__ = [
 PAGE_INFO = "startCursor endCursor hasNextPage hasPreviousPage"
 
 USER = "id username avatarURL role isOnline"
+
+BANK_CARD = "id cardFirstSix cardLastFour cardType status isChosen userId"
 
 #: Скрыты ли данные товара и можно ли их показать.
 DATA_MASK = "masked canReveal"
@@ -46,6 +51,12 @@ DATA_FIELD = """
 DATA_FIELD_VALUE = "id label type inputType required hidden copyable value"
 
 DEAL_WARNING = "id title text status gameCategoryId obtainingTypeId"
+
+#: Остаток, минимальный заказ и цена шага количественного товара.
+ITEM_QUANTITY = "minOrder step stepPriceMinor stock unitName"
+
+#: Сколько единиц куплено в сделке и на какую сумму.
+DEAL_QUANTITY = "quantity step stepPriceMinor totalMinor unitName"
 
 MESSAGE = f"""
     id text createdAt deletedAt isRead isEdited isSuspicious
@@ -70,6 +81,7 @@ DEAL = f"""
     id status prevStatus statusDescription direction hasProblem obtaining
     commentFromBuyer isAutomated createdAt completedAt statusExpirationDate
     reportProblemEnabled
+    quantity {{ {DEAL_QUANTITY} }}
     obtainingMask {{ {DATA_MASK} }}
     gameCategoryWarnings {{ {DEAL_WARNING} }}
     obtainingTypeWarnings {{ {DEAL_WARNING} }}
@@ -94,12 +106,14 @@ TESTIMONIAL = """
     user { id username avatarURL }
 """
 
-ITEM_PROFILE = """
+ITEM_PROFILE = f"""
     __typename id slug name price rawPrice status priority
-    game { id slug name type }
-    category { id slug name }
-    user { id username avatarURL }
-    attachment { id url }
+    game {{ id slug name type }}
+    category {{ id slug name }}
+    user {{ id username avatarURL }}
+    attachment {{ id url }}
+    quantity {{ {ITEM_QUANTITY} }}
+    ... on MyItemProfile {{ quantitySold }}
 """
 
 ITEM = f"""
@@ -109,6 +123,8 @@ ITEM = f"""
     user {{ id username avatarURL }}
     attachments {{ id url }}
     dataMask {{ {DATA_MASK} }}
+    quantity {{ {ITEM_QUANTITY} }}
+    ... on MyItem {{ quantitySold }}
 """
 
 STEAM_DEPOSIT = """

@@ -137,10 +137,10 @@ async for event in acc.polling(interval=5.0).events():
 
 | Неймспейс | Что внутри |
 |---|---|
-| `acc.auth_service` | профиль, 2FA, привязки аккаунта; вход по почте устарел с 0.5.0 |
-| `acc.viewer` | свой профиль, баланс, аватар, настройки, чужие профили |
+| `acc.viewer` | свой профиль, баланс, аватар, привязки, чужие профили |
+| `acc.auth_service` | публичный профиль по имени и проверка имени, ключ не нужен |
 | `acc.games` | игры, категории, способы передачи товара, поля данных, соглашения |
-| `acc.items` | поиск, топ, официальный магазин, создание, публикация, продвижение |
+| `acc.items` | поиск, топ, официальный магазин, создание, количественные товары, публикация, продвижение |
 | `acc.chats` | чаты, сообщения, картинки, ответы, закладки, прочтение |
 | `acc.deals` | сделки, покупка, смена статуса, жалоба на проблему, скрытые данные |
 | `acc.testimonials` | отзывы |
@@ -153,7 +153,7 @@ async for event in acc.polling(interval=5.0).events():
 | `acc.steam` | пополнение кошелька Steam, лимиты, история |
 | `acc.lottery` | розыгрыши и билеты |
 | `acc.misc` | гео, баннеры, feature-флаги, статистика площадки |
-| `acc.chat_service` | **тестовая интеграция:** чтение чатов через новый сервис площадки, API-ключ он пока не принимает |
+| `acc.chat_service` | **тестовая интеграция:** чтение чатов через новый сервис площадки; недоступно, пока он не принимает API-ключ |
 
 ## Если что-то пошло не так
 
@@ -188,41 +188,6 @@ except PlayerokError:
 - [`examples/profile.py`](examples/profile.py) — профиль, баланс, последние продажи
 - [`examples/autoresponder.py`](examples/autoresponder.py) — автоответчик в чатах
 - [`examples/events.py`](examples/events.py) — поток всех событий аккаунта
-
-## Переход на 0.5.0
-
-Библиотека перешла на API-ключи: запросы уходят на
-`https://public-api.playerok.com/v2`, ключ — в заголовке
-`Authorization: Bearer <ключ>`. Вход по почте и cookie браузера площадка
-отключает; старые способы пока работают, но предупреждают
-`DeprecationWarning`.
-
-| В прежнем коде | Как обновить |
-|---|---|
-| `Account(token=...)`, запись в `acc.token` | `Account(api_key=...)` или `acc.api_key = ...` |
-| `acc.auth_service.send_otp`, `confirm_otp`, `confirm_second_factor` | выпустите ключ — подтверждать ничего не нужно |
-| `acc.auth_service.refresh` | ключ не истекает по сессии, продлевать нечего |
-| `acc.auth_service.logout` | отзовите ключ на странице «API-ключи» |
-| `acc.auth.*` | устарело ещё с 0.4.0, см. строки выше |
-
-Если вы ходили в площадку мимо библиотеки, поправьте адреса и там:
-
-| Было | Стало |
-|---|---|
-| `https://playerok.com/graphql` | `https://public-api.playerok.com/v2/graphql` |
-| `https://playerok.com/rest-api/public/…` | `https://public-api.playerok.com/v2/rest-api/public/…` |
-| `wss://ws.playerok.com/graphql` | `wss://public-api.playerok.com/v2/graphql` |
-
-Подписки идут тем же подпротоколом `graphql-transport-ws`, но ключ уходит
-в первом сообщении соединения:
-
-```json
-{"type": "connection_init", "payload": {"Authorization": "Bearer ВАШ_API_КЛЮЧ"}}
-```
-
-Профиль, 2FA и привязки в `acc.auth_service` остались как были, но работают
-на `sapi.playerok.com` и требуют сессии прежнего входа — ключ туда не уходит.
-То же и у `acc.chat_service`.
 
 ## Как устроен пакет
 

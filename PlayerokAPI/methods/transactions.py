@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from ..common.utils import drop_none, to_int
@@ -10,6 +10,7 @@ from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport
 from ..types import Page, Transaction
 from . import fields
+from .paging import collect, own_filter
 
 __all__ = ["TransactionsMethods"]
 
@@ -36,8 +37,11 @@ mutation RequestWithdrawal($input: CreateWithdrawalTransactionInput!) {{
 
 
 class TransactionsMethods:
-    def __init__(self, graphql: GraphQLTransport) -> None:
+    def __init__(
+        self, graphql: GraphQLTransport, resolve_user_id: Callable[[], Awaitable[str]]
+    ) -> None:
         self._graphql = graphql
+        self._resolve_user_id = resolve_user_id
 
     async def search(
         self,
@@ -47,20 +51,25 @@ class TransactionsMethods:
         first: int = 20,
         after: str | None = None,
     ) -> Page[Transaction]:
-        """История транзакций с фильтром `TransactionFilter`."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._graphql.execute(
-            _SEARCH,
-            {
-                "filter": dict(filter or {}),
-                "sort": dict(sort) if sort else None,
-                "pagination": drop_none({"first": first, "after": after}),
-            },
-            operation_name="Transactions",
-            auth=True,
-        )
-        return Page.from_connection(_object(data, "transactions"), Transaction)
+        """История транзакций с фильтром `TransactionFilter`.
+
+        `userId` по умолчанию — свой: без него площадка запрос не принимает.
+        """
+        variables = {
+            "filter": await own_filter(filter, self._resolve_user_id),
+            "sort": dict(sort) if sort else None,
+        }
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Transaction]:
+            data = await self._graphql.execute(
+                _SEARCH,
+                {**variables, "pagination": pagination},
+                operation_name="Transactions",
+                auth=True,
+            )
+            return Page.from_connection(_object(data, "transactions"), Transaction)
+
+        return await collect(fetch, first, after=after)
 
     async def get(self, transaction_id: str) -> Transaction:
         """Получить транзакцию по идентификатору."""
@@ -70,9 +79,12 @@ class TransactionsMethods:
         return Transaction.from_dict(_object(data, "transaction"))
 
     async def count(self, filter: Mapping[str, Any] | None = None) -> int:
-        """Сколько транзакций подходит под `TransactionFilter`."""
+        """Сколько своих транзакций подходит под `TransactionFilter`."""
         data = await self._graphql.execute(
-            _COUNT, {"filter": dict(filter or {})}, operation_name="CountTransactions", auth=True
+            _COUNT,
+            {"filter": await own_filter(filter, self._resolve_user_id)},
+            operation_name="CountTransactions",
+            auth=True,
         )
         return to_int(data.get("countTransactions"), 0) or 0
 

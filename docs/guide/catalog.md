@@ -2,7 +2,7 @@
 
 Всё про товары: как устроен каталог площадки, как искать чужие предложения
 и как выставлять свои. Поиск и топ работают без входа — для создания,
-публикации и продвижения нужна своя сессия.
+публикации и продвижения нужен API-ключ.
 
 ## Игры и категории
 
@@ -29,15 +29,18 @@ from PlayerokAPI import GameCategoryDataFieldType
 for obtaining in await acc.games.obtaining_types(category.id):
     print(obtaining.name, obtaining.fee_multiplier)
 
-for field in await acc.games.data_fields(category.id):
+for field in await acc.games.data_fields(category.id, obtaining_type_id=obtaining.id):
     print(field.label, field.type, "обязательно" if field.required else "")
 
-for instruction in await acc.games.instructions(category.id):
+for instruction in await acc.games.instructions(category.id, obtaining_type_id=obtaining.id):
     print(instruction.type, instruction.text)
 
 for agreement in await acc.games.agreements(category_id=category.id):
     await acc.games.accept_agreement(agreement.id)
 ```
+
+Поля и инструкции привязаны к способу получения. Без `obtaining_type_id`
+площадка отдаёт только общие для всей категории, а их часто нет вовсе.
 
 Поля бывают двух видов: `ITEM_DATA` заполняет продавец — это логин, пароль,
 ключ; `OBTAINING_DATA` заполняет покупатель — ник или почта, куда передать
@@ -97,18 +100,12 @@ item.data_fields  # поля данных товара
 Искать можно и по идентификатору: `await acc.items.get(item_id="...")`.
 Количество без самой выборки — `await acc.items.count(filter)`.
 
-Число отзывов и средняя оценка, как в карточке товара:
-
-```python
-reviews, rating = await acc.items.testimonial_stat(item.id)
-```
-
 ## Продажи товара
 
 Продавцу доступен список сделок по своему товару с нужным статусом:
 
 ```python
-page = await acc.items.sales(item.id, "CONFIRMED", limit=20)
+page = await acc.items.sales(item.id, ItemDealStatus.CONFIRMED, limit=20)
 for sale in page:
     print(sale.buyer.username, sale.price, sale.paid_at)
 ```
@@ -201,6 +198,68 @@ await acc.items.publish(
 
 `transaction_provider_id` сервер требует всегда, даже на бесплатном
 тарифе; по умолчанию стоит `LOCAL` — оплата с баланса.
+
+## Количественные товары
+
+Валюту продают не штуками, а на количество: продавец назначает цену за шаг,
+покупатель выбирает, сколько единиц взять. Включено ли это в категории,
+говорит её `quantity`:
+
+```python
+category = await acc.games.get_category(category_id=category_id)
+
+if category.quantity and category.quantity.enabled:
+    print(category.quantity.unit_name)  # «монет.»
+    print(category.quantity.step)  # QuantityStep.THOUSAND — цена за тысячу
+    print(category.quantity.step.size)  # 1000
+```
+
+У такого товара заполнен `quantity`, у обычного там `None`:
+
+```python
+item = await acc.items.get(item_id=item_id)
+quantity = item.quantity
+
+quantity.min_order  # 37000 — меньше не продаётся
+quantity.stock  # остаток в единицах, None — не ограничен
+quantity.step_price  # 3.39 ₽ за шаг
+quantity.step_price_minor  # 339 — то же в копейках
+quantity.total_minor(40000)  # 13560 — столько копеек стоят 40 000 монет
+item.quantity_sold  # сколько продано, только у своих товаров
+```
+
+`item.price` здесь — стоимость минимального заказа: 37 шагов по 3,39 ₽
+дают 125,43 ₽.
+
+Чтобы выставить такой товар, вместо `price` передайте `quantity`:
+
+```python
+from PlayerokAPI import ItemQuantityInput
+
+item = await acc.items.create(
+    game_category_id=category.id,
+    obtaining_type_id=obtaining.id,
+    name="Монеты",
+    description="Передам за 10 минут",
+    quantity=ItemQuantityInput(
+        step=category.quantity.step,
+        step_price_minor=339,
+        min_order=37_000,
+        stock=500_000,  # None — остаток не ограничен
+    ),
+)
+```
+
+Остаток, цену шага и минимальный заказ меняет `set_quantity`. Что не
+передали, остаётся как было:
+
+```python
+await acc.items.set_quantity(item.id, stock=300_000)
+await acc.items.set_quantity(item.id, stock=None)  # снять ограничение
+await acc.items.set_quantity(item.id, step_price_minor=320, min_order=50_000)
+```
+
+Как купить нужное количество — в гайде [про сделки](deals.md).
 
 ## Изменение
 

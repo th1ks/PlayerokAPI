@@ -4,7 +4,7 @@ import httpx
 import pytest
 import respx
 
-from PlayerokAPI import Account
+from PlayerokAPI import Account, ItemDealStatus
 from PlayerokAPI.common.endpoints import BASE_URLS, Service
 from PlayerokAPI.enums import FundsProtectionCodeType, TransactionProvider
 from PlayerokAPI.exceptions import AuthRequiredError
@@ -267,7 +267,7 @@ async def test_steam_deposit_history_via_graphql(acc: Account) -> None:
     )
 
     assert await acc.steam.is_available() is True
-    page = await acc.steam.deposits(first=5)
+    page = await acc.steam.deposits(filter={"userId": "u1"}, first=5)
     assert page.items[0].amount == 500 and page.items[0].status == "CONFIRMED"
     assert (await acc.steam.deposit_logs("s1"))[0]["event"] == "CONFIRMED"
     assert await acc.steam.deposits_count() == 42
@@ -323,10 +323,7 @@ async def test_lottery_claims_and_key(acc: Account) -> None:
 
 
 @respx.mock
-async def test_item_testimonial_stat_and_sales(acc: Account) -> None:
-    respx.get(f"{PUBLIC}/item/i1/testimonial-stat").mock(
-        return_value=httpx.Response(200, json={"reviewCount": 180, "ratingValue": 5})
-    )
+async def test_item_sales(acc: Account) -> None:
     sales = respx.get(f"{BFF}/item/i1/deals").mock(
         return_value=httpx.Response(
             200,
@@ -346,19 +343,10 @@ async def test_item_testimonial_stat_and_sales(acc: Account) -> None:
         )
     )
 
-    assert await acc.items.testimonial_stat("i1") == (180, 5.0)
-    page = await acc.items.sales("i1", "CONFIRMED", limit=10)
+    page = await acc.items.sales("i1", ItemDealStatus.ROLLED_BACK, limit=1)
     sale = page.items[0]
     assert sale.item_name == "Золото" and sale.buyer is not None
     assert sale.buyer.username == "buyer" and sale.testimonial is not None
     assert page.end_cursor == "c2" and page.has_next_page
-    assert sales.calls.last.request.url.params["status"] == "CONFIRMED"
-    assert sales.calls.last.request.url.params["limit"] == "10"
-
-
-@respx.mock
-async def test_unread_chats_count(acc: Account) -> None:
-    respx.get(f"{BFF}/viewer/chats/unread-count").mock(
-        return_value=httpx.Response(200, json={"count": 3})
-    )
-    assert await acc.viewer.unread_chats_count() == 3
+    assert sales.calls.last.request.url.params["status"] == "rolled-back"
+    assert sales.calls.last.request.url.params["limit"] == "1"

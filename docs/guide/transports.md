@@ -21,18 +21,16 @@ acc.ws  # WebSocketTransport — подписки
 |---|---|---|
 | `PUBLIC` | `https://public-api.playerok.com/v2/rest-api/public` | `Authorization: Bearer <ключ>` |
 | `BFF` | то же, что `PUBLIC` | `Authorization: Bearer <ключ>` |
-| `AUTH` | `https://sapi.playerok.com` | cookie `access` и `refresh`, устарело |
+| `AUTH` | `https://sapi.playerok.com` | не требуется |
 | `CATALOG` | `https://api.playerok.com` | не требуется |
 | `STEAM` | `https://steam.playerok.com/rest-api` | не требуется |
-| `CHAT` | `https://api.playerok.com/chat/v1` | `Authorization: Bearer` из сессии прежнего входа |
+| `CHAT` | `https://api.playerok.com/chat/v1` | ключ не принимает |
 
 API-ключ уходит только на `public-api.playerok.com` — так велит гайд
-площадки. Остальным хостам достаётся cookie прежнего входа, если она есть:
-`Service.BFF` оставлен псевдонимом `PUBLIC`, чтобы не ломать вызовы, а
-`sapi.playerok.com` и сервис чатов ключ пока не принимают.
+площадки. `Service.BFF` оставлен псевдонимом `PUBLIC`, чтобы не ломать вызовы.
 
 `acc.rest.credential(service)` показывает, чем библиотека авторизуется
-в конкретном сервисе.
+в конкретном сервисе; `None` — ничем.
 
 ## Свой REST-запрос
 
@@ -41,8 +39,9 @@ from PlayerokAPI.common.endpoints import Service
 
 data = await acc.rest.get(
     Service.PUBLIC,
-    "/item/{id}/testimonial-stat",
+    "/item/{id}/deals",
     path_params={"id": item_id},
+    params={"status": "paid", "limit": 20},
     auth=True,
 )
 ```

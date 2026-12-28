@@ -208,7 +208,12 @@ async def test_category_data_fields_obtaining_types_and_instructions(acc: Accoun
     assert fields[0].validation.max_length == 32
     assert types[0].name == "Передача" and types[0].fee_multiplier == 0.1
     assert instructions[0].text == "Передайте логин"
-    assert sent(route, 0)["variables"]["filter"] == {"gameCategoryId": "c1", "type": "ITEM_DATA"}
+    # Пропущенный obtainingTypeId площадка считает ошибкой, поэтому null уходит явно.
+    assert sent(route, 0)["variables"]["filter"] == {
+        "gameCategoryId": "c1",
+        "obtainingTypeId": None,
+        "type": "ITEM_DATA",
+    }
     assert sent(route, 2)["variables"]["filter"] == {
         "gameCategoryId": "c1",
         "obtainingTypeId": "o1",
@@ -282,7 +287,8 @@ async def test_create_deal_passes_obtaining_fields_as_json(acc: Account) -> None
 
 
 @respx.mock
-async def test_counts_and_remove(acc: Account) -> None:
+async def test_counts_and_remove(acc: Account, mock_viewer: Callable[..., respx.Route]) -> None:
+    viewer = mock_viewer(id="u1")
     route = respx.post(GRAPHQL_URL)
     route.side_effect = [
         gql({"countItems": 7}),
@@ -302,7 +308,10 @@ async def test_counts_and_remove(acc: Account) -> None:
     assert (await acc.items.remove("i1")).status == "REMOVED"
     assert await acc.items.validate_data("i1", obtaining_type_id="o1") is True
 
-    assert sent(route, 3)["variables"]["filter"] == {}
+    # Свой userId подставляется сам, профиль за ним запрашивается один раз.
+    assert sent(route, 1)["variables"]["filter"] == {"status": ["PAID"], "userId": "u1"}
+    assert sent(route, 3)["variables"]["filter"] == {"userId": "u1"}
+    assert viewer.call_count == 1
     assert sent(route, 6)["variables"]["input"] == {"itemId": "i1", "obtainingTypeId": "o1"}
 
 

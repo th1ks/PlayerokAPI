@@ -10,22 +10,16 @@ from __future__ import annotations
 from enum import Enum
 
 __all__ = [
-    "ACCESS_COOKIE",
     "API_BASE",
     "API_KEY_SERVICES",
     "API_ORIGIN",
     "BASE_URLS",
-    "BEARER_SERVICES",
     "CHAT_WS_URL",
-    "COOKIE_DOMAIN",
     "DEFAULT_USER_AGENT",
     "FEATURE_FLAGS_URL",
     "GRAPHQL_URL",
-    "LEGACY_BEARER_SERVICES",
     "LEGACY_GRAPHQL_URL",
     "LEGACY_WS_URL",
-    "REFRESH_COOKIE",
-    "TOKEN_COOKIE",
     "WEB_ORIGIN",
     "WS_FALLBACK_URL",
     "WS_URL",
@@ -33,10 +27,6 @@ __all__ = [
 ]
 
 WEB_ORIGIN = "https://playerok.com"
-COOKIE_DOMAIN = ".playerok.com"
-TOKEN_COOKIE = "token"
-ACCESS_COOKIE = "access"
-REFRESH_COOKIE = "refresh"
 
 #: Хост публичного API. Ключ уходит только сюда и больше никуда.
 API_ORIGIN = "https://public-api.playerok.com"
@@ -74,7 +64,7 @@ class Service(str, Enum):
     """Прежний BFF. Теперь тот же публичный REST, оставлен для совместимости."""
 
     AUTH = "auth"
-    """Сервис авторизации по почте, маршруты /auth/v1/... Устарел с 0.5.0."""
+    """Сервис авторизации: публичные профили и проверка имени. Ключ не принимает."""
 
     CATALOG = "catalog"
     """Клиентский сервис каталога: /v1/catalog/items/top и /official."""
@@ -83,7 +73,7 @@ class Service(str, Enum):
     """Сервис пополнения Steam: лимиты суммы."""
 
     CHAT = "chat"
-    """Сервис чатов: чтение чатов и сообщений, токен для Centrifugo."""
+    """Сервис чатов: чтение чатов и сообщений, токен для Centrifugo. Ключ не принимает."""
 
 
 BASE_URLS: dict[Service, str] = {
@@ -97,9 +87,3 @@ BASE_URLS: dict[Service, str] = {
 
 #: Сервисы публичного API: принимают API-ключ в заголовке Authorization.
 API_KEY_SERVICES = frozenset({Service.PUBLIC, Service.BFF})
-
-#: Сервисы на других хостах, куда ключ не отправляется: им нужен старый вход.
-LEGACY_BEARER_SERVICES = frozenset({Service.CHAT})
-
-#: Кому вообще нужен заголовок Authorization.
-BEARER_SERVICES = API_KEY_SERVICES | LEGACY_BEARER_SERVICES

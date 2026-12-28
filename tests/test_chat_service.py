@@ -11,7 +11,7 @@ import pytest
 import respx
 
 from PlayerokAPI import Account, ChatServiceEventType, ChatType
-from PlayerokAPI.common.endpoints import BASE_URLS, FEATURE_FLAGS_URL, Service
+from PlayerokAPI.common.endpoints import API_KEY_SERVICES, BASE_URLS, FEATURE_FLAGS_URL, Service
 from PlayerokAPI.exceptions import AuthRequiredError, UnauthorizedError
 from PlayerokAPI.transport import Publication, Resubscribed
 from PlayerokAPI.updater.chat_service import ChatServiceListener, parse_chat_event
@@ -36,11 +36,20 @@ MESSAGE = {
 }
 
 
+@pytest.fixture
+async def chat_acc(acc: Account, monkeypatch: pytest.MonkeyPatch) -> Account:
+    """Аккаунт, будто сервис чатов уже принимает ключ: на деле он пока отказывает."""
+    monkeypatch.setattr(
+        "PlayerokAPI.transport.rest.API_KEY_SERVICES", API_KEY_SERVICES | {Service.CHAT}
+    )
+    return acc
+
+
 # --- REST ----------------------------------------------------------------
 
 
 @respx.mock
-async def test_chats_page_sends_bearer_and_joins_lists(acc: Account) -> None:
+async def test_chats_page_sends_bearer_and_joins_lists(chat_acc: Account) -> None:
     route = respx.get(f"{CHAT}/chats").mock(
         return_value=httpx.Response(
             200,
@@ -61,12 +70,12 @@ async def test_chats_page_sends_bearer_and_joins_lists(acc: Account) -> None:
             },
         )
     )
-    page = await acc.chat_service.chats(
+    page = await chat_acc.chat_service.chats(
         limit=10, types=[ChatType.PM, "SUPPORT", ChatType.PM], participant_ids=["u2"]
     )
 
     request = route.calls.last.request
-    assert request.headers["authorization"] == "Bearer tok"
+    assert request.headers["authorization"] == "Bearer key-1"
     assert dict(request.url.params) == {
         "participantIds": "u2",
         "types": "PM,SUPPORT",
@@ -80,7 +89,7 @@ async def test_chats_page_sends_bearer_and_joins_lists(acc: Account) -> None:
 
 
 @respx.mock
-async def test_single_chat_carries_read_state(acc: Account) -> None:
+async def test_single_chat_carries_read_state(chat_acc: Account) -> None:
     respx.get(f"{CHAT}/chats/ch1").mock(
         return_value=httpx.Response(
             200,
@@ -93,18 +102,18 @@ async def test_single_chat_carries_read_state(acc: Account) -> None:
             },
         )
     )
-    chat = await acc.chat_service.get("ch1")
+    chat = await chat_acc.chat_service.get("ch1")
     assert chat.viewer_is_participant is True
     assert (chat.my_last_read_message_id, chat.others_read_up_to_message_id) == ("m1", "m0")
     assert chat.unread is None and chat.unread_count == 0
 
 
 @respx.mock
-async def test_messages_page_uses_older_cursor(acc: Account) -> None:
+async def test_messages_page_uses_older_cursor(chat_acc: Account) -> None:
     route = respx.get(f"{CHAT}/chats/ch1/messages").mock(
         return_value=httpx.Response(200, json={"items": [MESSAGE], "olderCursor": None})
     )
-    page = await acc.chat_service.messages("ch1", cursor="c1", is_auto_response=False)
+    page = await chat_acc.chat_service.messages("ch1", cursor="c1", is_auto_response=False)
 
     assert dict(route.calls.last.request.url.params) == {
         "isAutoResponse": "false",
@@ -119,30 +128,30 @@ async def test_messages_page_uses_older_cursor(acc: Account) -> None:
     assert message.created_at is not None and message.created_at.year == 2026
 
 
-async def test_page_size_is_bounded(acc: Account) -> None:
+async def test_page_size_is_bounded(chat_acc: Account) -> None:
     for limit in (0, 25):
         with pytest.raises(ValueError):
-            await acc.chat_service.chats(limit=limit)
+            await chat_acc.chat_service.chats(limit=limit)
         with pytest.raises(ValueError):
-            await acc.chat_service.messages("ch1", limit=limit)
+            await chat_acc.chat_service.messages("ch1", limit=limit)
 
 
 @respx.mock
-async def test_unread_and_connection_token(acc: Account) -> None:
+async def test_unread_and_connection_token(chat_acc: Account) -> None:
     respx.get(f"{CHAT}/viewer/unread").mock(
         return_value=httpx.Response(200, json={"chatsWithUnread": 4, "version": 9})
     )
     token = respx.post(f"{CHAT}/realtime/connection-token").mock(
         return_value=httpx.Response(200, json={"token": "jwt"})
     )
-    summary = await acc.chat_service.unread()
+    summary = await chat_acc.chat_service.unread()
     assert (summary.chats_with_unread, summary.version) == (4, 9)
-    assert await acc.chat_service.connection_token() == "jwt"
-    assert token.calls.last.request.headers["authorization"] == "Bearer tok"
+    assert await chat_acc.chat_service.connection_token() == "jwt"
+    assert token.calls.last.request.headers["authorization"] == "Bearer key-1"
 
 
 @respx.mock
-async def test_cards_go_to_public_rest_and_skip_empty_request(acc: Account) -> None:
+async def test_cards_go_to_public_rest_and_skip_empty_request(chat_acc: Account) -> None:
     route = respx.get(f"{PUBLIC}/chat-cards").mock(
         return_value=httpx.Response(
             200,
@@ -153,17 +162,17 @@ async def test_cards_go_to_public_rest_and_skip_empty_request(acc: Account) -> N
             },
         )
     )
-    assert (await acc.chat_service.cards()).users == {}
+    assert (await chat_acc.chat_service.cards()).users == {}
     assert not route.called
 
-    cards = await acc.chat_service.cards(user_ids=["u2", "u2"], chat_ids=["ch1"])
+    cards = await chat_acc.chat_service.cards(user_ids=["u2", "u2"], chat_ids=["ch1"])
     assert dict(route.calls.last.request.url.params) == {"userIds": "u2", "chatIds": "ch1"}
     assert cards.users["u2"].username == "seller" and cards.users["u2"].is_online is True
     assert cards.chats["ch1"]["bookmarked"] is True and cards.deals["d1"]["status"] == "PAID"
 
 
 @respx.mock
-async def test_service_error_exposes_code(acc: Account) -> None:
+async def test_service_error_exposes_code(chat_acc: Account) -> None:
     respx.get(f"{CHAT}/viewer/unread").mock(
         return_value=httpx.Response(
             401,
@@ -175,13 +184,13 @@ async def test_service_error_exposes_code(acc: Account) -> None:
         )
     )
     with pytest.raises(UnauthorizedError) as caught:
-        await acc.chat_service.unread()
+        await chat_acc.chat_service.unread()
     assert caught.value.code == "UNAUTHENTICATED"
     assert caught.value.message == "Нет действующего входа"
 
 
 @respx.mock
-async def test_is_enabled_reads_feature_flag(acc: Account) -> None:
+async def test_is_enabled_reads_feature_flag(chat_acc: Account) -> None:
     route = respx.post(FEATURE_FLAGS_URL)
     route.side_effect = [
         httpx.Response(200, json={"evaluationResults": {"chats-service-read": {"flagID": 229}}}),
@@ -189,16 +198,16 @@ async def test_is_enabled_reads_feature_flag(acc: Account) -> None:
             200, json={"evaluationResults": {"chats-service-read": {"variantKey": "on"}}}
         ),
     ]
-    assert await acc.chat_service.is_enabled() is False
-    assert await acc.chat_service.is_enabled() is True
+    assert await chat_acc.chat_service.is_enabled() is False
+    assert await chat_acc.chat_service.is_enabled() is True
 
 
-async def test_methods_require_token() -> None:
-    async with Account() as anonymous:
+async def test_methods_reject_api_key() -> None:
+    async with Account(api_key="key-1") as keyed:
         with pytest.raises(AuthRequiredError):
-            await anonymous.chat_service.chats()
+            await keyed.chat_service.chats()
         with pytest.raises(AuthRequiredError):
-            await anonymous.chat_service.connection_token()
+            await keyed.chat_service.connection_token()
 
 
 # --- события -------------------------------------------------------------
@@ -296,11 +305,11 @@ def _publication(event_type: str, data: dict[str, Any], event_id: str) -> Public
 
 @respx.mock
 async def test_listener_subscribes_to_personal_channel_and_dedupes(
-    acc: Account, mock_viewer: Callable[..., respx.Route]
+    chat_acc: Account, mock_viewer: Callable[..., respx.Route]
 ) -> None:
     mock_viewer(id="U1-ABC", username="me")
     listener, fake = _listener(
-        acc,
+        chat_acc,
         [
             _publication("message.created", {"message": MESSAGE}, "e1"),
             _publication("message.created", {"message": MESSAGE}, "e1"),
@@ -327,13 +336,13 @@ async def test_listener_subscribes_to_personal_channel_and_dedupes(
     assert fake.closed.is_set()
 
 
-async def test_listener_filters_and_dispatches(acc: Account, monkeypatch: Any) -> None:
+async def test_listener_filters_and_dispatches(chat_acc: Account, monkeypatch: Any) -> None:
     async def user_id() -> str:
         return "u1"
 
-    monkeypatch.setattr(acc, "user_id", user_id)
+    monkeypatch.setattr(chat_acc, "user_id", user_id)
     listener, _ = _listener(
-        acc,
+        chat_acc,
         [
             _publication("chat.updated", {"chat": {"id": "ch1"}}, "e1"),
             _publication("message.created", {"message": MESSAGE}, "e2"),
@@ -356,7 +365,7 @@ async def test_listener_filters_and_dispatches(acc: Account, monkeypatch: Any) -
 
 
 async def test_listener_requires_token() -> None:
-    async with Account() as anonymous:
+    async with Account(api_key="key-1") as keyed:
         with pytest.raises(AuthRequiredError):
-            async for _ in anonymous.chat_listener().events():
+            async for _ in keyed.chat_listener().events():
                 pass
