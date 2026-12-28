@@ -13,6 +13,8 @@ from .enums import (
     ItemStatus,
     PurchaseStatus,
     PurchaseType,
+    QuantityStep,
+    QuantityStockMode,
     SortDirection,
     TestimonialStatus,
     TransactionDirection,
@@ -31,8 +33,9 @@ from .exceptions import (
     UnauthorizedError,
     WebSocketError,
 )
-from .methods import AuthProfile, OtpResult, SessionInfo
+from .methods import AuthProfile
 from .types import (
+    CategoryQuantity,
     Chat,
     ChatAttachment,
     ChatCards,
@@ -44,6 +47,7 @@ from .types import (
     CursorPage,
     Deal,
     DealProfile,
+    DealQuantity,
     File,
     FragmentDeposit,
     Game,
@@ -54,6 +58,8 @@ from .types import (
     ItemDataMask,
     ItemPriorityStatus,
     ItemProfile,
+    ItemQuantity,
+    ItemQuantityInput,
     Page,
     Purchase,
     RevealedItemData,
@@ -82,13 +88,14 @@ from .updater import (
     TransactionEvent,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.6.0"
 
 __all__ = [
     "Account",
     "AuthProfile",
     "AuthRequiredError",
     "BalanceUpdatedEvent",
+    "CategoryQuantity",
     "Chat",
     "ChatAttachment",
     "ChatCards",
@@ -108,6 +115,7 @@ __all__ = [
     "Deal",
     "DealEvent",
     "DealProfile",
+    "DealQuantity",
     "Event",
     "EventType",
     "File",
@@ -129,20 +137,22 @@ __all__ = [
     "ItemPriority",
     "ItemPriorityStatus",
     "ItemProfile",
+    "ItemQuantity",
+    "ItemQuantityInput",
     "ItemStatus",
     "Listener",
     "MessageEvent",
     "NetworkError",
-    "OtpResult",
     "Page",
     "PlayerokError",
     "PollingRunner",
     "Purchase",
     "PurchaseStatus",
     "PurchaseType",
+    "QuantityStep",
+    "QuantityStockMode",
     "RateLimitError",
     "RevealedItemData",
-    "SessionInfo",
     "SortDirection",
     "SteamDeposit",
     "SteamDepositEvent",

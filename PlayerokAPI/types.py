@@ -38,6 +38,8 @@ from .enums import (
     NotificationProviderId,
     PaymentCurrency,
     PurchaseType,
+    QuantityStep,
+    QuantityStockMode,
     SteamDepositStatus,
     TestimonialStatus,
     TransactionDirection,
@@ -53,6 +55,7 @@ __all__ = [
     "BankCard",
     "CategoryAgreement",
     "CategoryInstruction",
+    "CategoryQuantity",
     "Chat",
     "ChatAttachment",
     "ChatCards",
@@ -66,6 +69,7 @@ __all__ = [
     "DataFieldValidation",
     "Deal",
     "DealProfile",
+    "DealQuantity",
     "DealWarning",
     "File",
     "FragmentDeposit",
@@ -78,6 +82,8 @@ __all__ = [
     "ItemDataRevealInfo",
     "ItemPriorityStatus",
     "ItemProfile",
+    "ItemQuantity",
+    "ItemQuantityInput",
     "ItemSale",
     "LimitRange",
     "MessageTemplate",
@@ -398,6 +404,139 @@ class Game:
         )
 
 
+# --- количество ----------------------------------------------------------
+
+
+@dataclass
+class CategoryQuantity:
+    """Продают ли в категории поштучно и на каких условиях."""
+
+    enabled: bool = False
+    #: Флаг из схемы без описания; у проверенных категорий он выключен.
+    applying: bool = False
+    step: QuantityStep | None = None
+    stock_mode: QuantityStockMode | None = None
+    unit_name: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CategoryQuantity:
+        return cls(
+            enabled=bool(data.get("enabled")),
+            applying=bool(data.get("applying")),
+            step=_enum(QuantityStep, data.get("step")),
+            stock_mode=_enum(QuantityStockMode, data.get("stockMode")),
+            unit_name=data.get("unitName"),
+            raw=data,
+        )
+
+
+@dataclass
+class ItemQuantity:
+    """Количественный товар: валюта, которую покупают на нужное число единиц.
+
+    `stock` и `min_order` — в единицах, `step_price_minor` — цена одного шага
+    в копейках. `price` самого товара площадка считает за минимальный заказ.
+    """
+
+    step: QuantityStep | None = None
+    step_price_minor: int = 0
+    min_order: int = 0
+    #: Остаток в единицах; None — не ограничен.
+    stock: int | None = None
+    unit_name: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def step_price(self) -> float:
+        """Цена одного шага в рублях."""
+        return self.step_price_minor / 100
+
+    @property
+    def is_unlimited(self) -> bool:
+        return self.stock is None
+
+    def total_minor(self, quantity: int) -> int:
+        """Стоимость `quantity` единиц в копейках, без комиссии платёжного провайдера."""
+        size = self.step.size if self.step else None
+        if size is None:
+            raise ValueError(f"Неизвестный шаг количества: {self.step}")
+        if quantity < 1 or quantity % size:
+            raise ValueError(f"Количество должно быть положительным и кратным {size}")
+        return quantity // size * self.step_price_minor
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ItemQuantity:
+        return cls(
+            step=_enum(QuantityStep, data.get("step")),
+            step_price_minor=to_int(data.get("stepPriceMinor"), 0) or 0,
+            min_order=to_int(data.get("minOrder"), 0) or 0,
+            stock=to_int(data.get("stock")),
+            unit_name=data.get("unitName"),
+            raw=data,
+        )
+
+
+@dataclass
+class ItemQuantityInput:
+    """Условия количественного товара для `items.create`.
+
+    `step` должен совпадать с шагом категории (`category.quantity.step`).
+    """
+
+    step: QuantityStep | str
+    step_price_minor: int
+    min_order: int
+    #: Остаток в единицах; None — не ограничен.
+    stock: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.step_price_minor < 1 or self.min_order < 1:
+            raise ValueError("step_price_minor и min_order должны быть положительными")
+        if self.stock is not None and self.stock < 0:
+            raise ValueError("stock не может быть отрицательным")
+
+    def to_dict(self) -> dict[str, Any]:
+        # stock уходит и пустым: null означает неограниченный остаток.
+        return {
+            "step": str(self.step),
+            "stepPriceMinor": self.step_price_minor,
+            "minOrder": self.min_order,
+            "stock": self.stock,
+        }
+
+
+@dataclass
+class DealQuantity:
+    """Сколько единиц куплено в сделке. Цена зафиксирована на момент покупки."""
+
+    quantity: int = 0
+    step: QuantityStep | None = None
+    step_price_minor: int = 0
+    total_minor: int = 0
+    unit_name: str | None = None
+    raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def total(self) -> float:
+        """Сумма в рублях."""
+        return self.total_minor / 100
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DealQuantity:
+        return cls(
+            quantity=to_int(data.get("quantity"), 0) or 0,
+            step=_enum(QuantityStep, data.get("step")),
+            step_price_minor=to_int(data.get("stepPriceMinor"), 0) or 0,
+            total_minor=to_int(data.get("totalMinor"), 0) or 0,
+            unit_name=data.get("unitName"),
+            raw=data,
+        )
+
+
+# --- категории -----------------------------------------------------------
+
+
 @dataclass
 class ObtainingType:
     """Способ получения товара внутри категории."""
@@ -520,10 +659,12 @@ class GameCategory:
     instruction_for_seller: str | None = None
     auto_confirm_period: str | None = None
     options: list[dict[str, Any]] = field(default_factory=list)
+    quantity: CategoryQuantity | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GameCategory:
+        quantity = data.get("quantity")
         return cls(
             id=data.get("id", ""),
             slug=data.get("slug"),
@@ -539,6 +680,7 @@ class GameCategory:
             instruction_for_seller=data.get("instructionForSeller"),
             auto_confirm_period=data.get("autoConfirmPeriod"),
             options=list(data.get("options") or []),
+            quantity=CategoryQuantity.from_dict(quantity) if isinstance(quantity, dict) else None,
             raw=data,
         )
 
@@ -697,6 +839,10 @@ class ItemProfile:
     created_at: datetime | None = None
     approval_date: datetime | None = None
     deleted_at: datetime | None = None
+    #: Заполнено только у количественных товаров.
+    quantity: ItemQuantity | None = None
+    #: Сколько единиц продано; приходит только владельцу.
+    quantity_sold: int | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -758,6 +904,10 @@ class Item:
     approval_date: datetime | None = None
     deleted_at: datetime | None = None
     status_expiration_date: datetime | None = None
+    #: Заполнено только у количественных товаров.
+    quantity: ItemQuantity | None = None
+    #: Сколько единиц продано; приходит только владельцу.
+    quantity_sold: int | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -779,6 +929,7 @@ class Item:
         user, buyer = data.get("user"), data.get("buyer")
         obtaining = data.get("obtainingType")
         mask, reveal = data.get("dataMask"), data.get("dataRevealInfo")
+        quantity = data.get("quantity")
         return cls(
             id=data.get("id", ""),
             slug=data.get("slug"),
@@ -825,6 +976,8 @@ class Item:
             approval_date=parse_datetime(data.get("approvalDate")),
             deleted_at=parse_datetime(data.get("deletedAt")),
             status_expiration_date=parse_datetime(data.get("statusExpirationDate")),
+            quantity=ItemQuantity.from_dict(quantity) if isinstance(quantity, dict) else None,
+            quantity_sold=to_int(data.get("quantitySold")),
             raw=data,
         )
 
@@ -832,7 +985,7 @@ class Item:
 def _item_profile_fields(data: dict[str, Any]) -> dict[str, Any]:
     game, category = data.get("game"), data.get("category")
     user, attachment = data.get("user") or data.get("seller"), data.get("attachment")
-    obtaining = data.get("obtainingType")
+    obtaining, quantity = data.get("obtainingType"), data.get("quantity")
     return {
         "id": data.get("id", ""),
         "slug": data.get("slug"),
@@ -861,6 +1014,8 @@ def _item_profile_fields(data: dict[str, Any]) -> dict[str, Any]:
         "created_at": parse_datetime(data.get("createdAt")),
         "approval_date": parse_datetime(data.get("approvalDate")),
         "deleted_at": parse_datetime(data.get("deletedAt")),
+        "quantity": ItemQuantity.from_dict(quantity) if isinstance(quantity, dict) else None,
+        "quantity_sold": to_int(data.get("quantitySold")),
     }
 
 
@@ -881,11 +1036,14 @@ class DealProfile:
     created_at: datetime | None = None
     updated_at: datetime | None = None
     status_expiration_date: datetime | None = None
+    #: Заполнено, если куплен количественный товар.
+    quantity: DealQuantity | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DealProfile:
         item, user = data.get("item"), data.get("user")
+        quantity = data.get("quantity")
         return cls(
             id=data.get("id", ""),
             status=_enum(ItemDealStatus, data.get("status")),
@@ -897,6 +1055,7 @@ class DealProfile:
             created_at=parse_datetime(data.get("createdAt")),
             updated_at=parse_datetime(data.get("updatedAt")),
             status_expiration_date=parse_datetime(data.get("statusExpirationDate")),
+            quantity=DealQuantity.from_dict(quantity) if isinstance(quantity, dict) else None,
             raw=data,
         )
 
@@ -931,6 +1090,8 @@ class Deal:
     completed_at: datetime | None = None
     problem_reported_at: datetime | None = None
     status_expiration_date: datetime | None = None
+    #: Заполнено, если куплен количественный товар.
+    quantity: DealQuantity | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -956,6 +1117,7 @@ class Deal:
         warnings = _list(DealWarning, data.get("gameCategoryWarnings")) + _list(
             DealWarning, data.get("obtainingTypeWarnings")
         )
+        quantity = data.get("quantity")
         return cls(
             id=data.get("id", ""),
             status=_enum(ItemDealStatus, data.get("status")),
@@ -989,6 +1151,7 @@ class Deal:
             completed_at=parse_datetime(data.get("completedAt")),
             problem_reported_at=parse_datetime(data.get("problemReportedAt")),
             status_expiration_date=parse_datetime(data.get("statusExpirationDate")),
+            quantity=DealQuantity.from_dict(quantity) if isinstance(quantity, dict) else None,
             raw=data,
         )
 
@@ -1038,6 +1201,8 @@ class ItemSale:
     buyer: UserProfile | None = None
     testimonial: Testimonial | None = None
     paid_at: datetime | None = None
+    #: Заполнено, если продан количественный товар.
+    quantity: DealQuantity | None = None
     raw: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
@@ -1045,6 +1210,7 @@ class ItemSale:
         item = data.get("item")
         item = item if isinstance(item, dict) else {}
         buyer, testimonial = data.get("buyer"), data.get("testimonial")
+        quantity = data.get("quantity")
         return cls(
             id=data.get("id", ""),
             status=_enum(ItemDealStatus, data.get("status")),
@@ -1057,6 +1223,7 @@ class ItemSale:
             if isinstance(testimonial, dict)
             else None,
             paid_at=parse_datetime(data.get("paidAt")),
+            quantity=DealQuantity.from_dict(quantity) if isinstance(quantity, dict) else None,
             raw=data,
         )
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from types import EllipsisType
 from typing import Any
 
 from ..common.endpoints import Service
@@ -21,15 +22,19 @@ from ..types import (
     ItemDataRevealInfo,
     ItemPriorityStatus,
     ItemProfile,
+    ItemQuantityInput,
     ItemSale,
     Page,
     RevealedItemData,
 )
 from . import fields
+from .paging import collect
 
 __all__ = ["ItemsMethods"]
 
 _PROFILE_FIELDS = fields.ITEM_PROFILE
+#: Предел страницы у REST-списка продаж, он меньше общего.
+_SALES_PAGE_SIZE = 20
 # Товар целиком: общий набор плюс то, что сервер отдаёт только владельцу.
 _ITEM_FIELDS = f"""
     {fields.ITEM}
@@ -221,8 +226,6 @@ class ItemsMethods:
         after: str | None = None,
     ) -> Page[ItemProfile]:
         """Искать товары с курсорной пагинацией."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
         filters = dict(filter or {})
         filters.update(
             drop_none(
@@ -238,16 +241,15 @@ class ItemsMethods:
         )
         if not filters:
             raise ValueError("Для поиска укажите хотя бы один фильтр")
-        data = await self._graphql.execute(
-            _SEARCH,
-            {
-                "filter": filters,
-                "pagination": {"first": first, "after": after},
-                "sort": dict(sort) if sort else None,
-            },
-            operation_name="Items",
-        )
-        return Page.from_connection(_object(data, "items"), ItemProfile)
+        variables = {"filter": filters, "sort": dict(sort) if sort else None}
+
+        async def fetch(pagination: dict[str, Any]) -> Page[ItemProfile]:
+            data = await self._graphql.execute(
+                _SEARCH, {**variables, "pagination": pagination}, operation_name="Items"
+            )
+            return Page.from_connection(_object(data, "items"), ItemProfile)
+
+        return await collect(fetch, first, after=after)
 
     async def get(self, *, item_id: str | None = None, slug: str | None = None) -> Item:
         """Получить товар по id или slug."""
@@ -266,7 +268,8 @@ class ItemsMethods:
         game_category_id: str,
         name: str,
         description: str,
-        price: float,
+        price: float | None = None,
+        quantity: ItemQuantityInput | None = None,
         obtaining_type_id: str | None = None,
         data_fields: Mapping[str, str] | None = None,
         keep_in_sale: bool | None = None,
@@ -275,11 +278,16 @@ class ItemsMethods:
     ) -> Item:
         """Создать черновик.
 
+        Обычному товару нужна `price`, количественному — `quantity`: его цену
+        площадка считает сама как стоимость минимального заказа.
+
         `data_fields` — значения полей данных категории по их идентификаторам
         (список полей отдаёт `games.data_fields`). Остальные ключи
         `CreateItemInput` можно передать через `fields`.
         """
         body = dict(fields or {})
+        if price is None and quantity is None and not body.keys() & {"price", "quantity"}:
+            raise ValueError("Укажите price или quantity")
         body.update(
             drop_none(
                 {
@@ -287,6 +295,7 @@ class ItemsMethods:
                     "name": name,
                     "description": description,
                     "price": price,
+                    "quantity": quantity.to_dict() if quantity else None,
                     "obtainingTypeId": obtaining_type_id,
                     "keepInSale": keep_in_sale,
                     "dataFields": data_field_inputs(data_fields),
@@ -324,6 +333,40 @@ class ItemsMethods:
             auth=True,
         )
         return Item.from_dict(_object(data, "updateItem"))
+
+    async def set_quantity(
+        self,
+        item_id: str,
+        *,
+        stock: int | EllipsisType | None = ...,
+        step_price_minor: int | None = None,
+        min_order: int | None = None,
+    ) -> Item:
+        """Изменить остаток, цену шага или минимальный заказ количественного товара.
+
+        Незаданное остаётся как было; `stock=None` снимает ограничение остатка.
+        Вместе с новым остатком уходит прежний, прочитанный перед запросом:
+        так требует схема, чтобы не затереть чужое изменение остатка.
+        """
+        if isinstance(stock, EllipsisType) and step_price_minor is None and min_order is None:
+            raise ValueError("Нечего менять")
+        current = (await self.get(item_id=item_id)).quantity
+        if current is None or current.step is None:
+            raise PlayerokError("Товар не количественный")
+        new_stock = current.stock if isinstance(stock, EllipsisType) else stock
+        body = ItemQuantityInput(
+            step=current.step,
+            step_price_minor=current.step_price_minor
+            if step_price_minor is None
+            else step_price_minor,
+            min_order=current.min_order if min_order is None else min_order,
+            stock=new_stock,
+        ).to_dict()
+        if isinstance(stock, EllipsisType):
+            del body["stock"]
+        else:
+            body["expectedStock"] = current.stock
+        return await self.update(item_id, {"quantity": body})
 
     async def priority_statuses(
         self,
@@ -472,18 +515,6 @@ class ItemsMethods:
             self._graphql, {"itemId": item_id, "section": str(section)}, first, after
         )
 
-    async def testimonial_stat(self, item_id: str) -> tuple[int, float | None]:
-        """Число отзывов и средняя оценка товара — то, что видно в карточке."""
-        payload = await self._rest.get(
-            Service.PUBLIC, "/item/{id}/testimonial-stat", path_params={"id": item_id}
-        )
-        if not isinstance(payload, dict):
-            raise PlayerokError("Неожиданный ответ статистики отзывов")
-        rating = payload.get("ratingValue")
-        return to_int(payload.get("reviewCount"), 0) or 0, (
-            float(rating) if isinstance(rating, (int, float)) else None
-        )
-
     async def sales(
         self,
         item_id: str,
@@ -493,23 +524,31 @@ class ItemsMethods:
         cursor: str | None = None,
     ) -> Page[ItemSale]:
         """Продажи своего товара с нужным статусом — список со страницы товара."""
-        if limit < 1:
-            raise ValueError("limit должен быть положительным")
-        payload = await self._rest.get(
-            Service.BFF,
-            "/item/{id}/deals",
-            path_params={"id": item_id},
-            params={"status": str(status), "limit": limit, "cursor": cursor},
-            auth=True,
-        )
-        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
-            raise PlayerokError("Неожиданный ответ списка продаж")
-        next_cursor = payload.get("nextCursor")
-        return Page(
-            items=[ItemSale.from_dict(sale) for sale in payload["items"] if isinstance(sale, dict)],
-            end_cursor=next_cursor,
-            has_next_page=bool(next_cursor),
-        )
+        # REST ждёт статус в своём написании: `rolled-back` вместо `ROLLED_BACK`.
+        slug = str(status).lower().replace("_", "-")
+
+        async def fetch(pagination: dict[str, Any]) -> Page[ItemSale]:
+            payload = await self._rest.get(
+                Service.BFF,
+                "/item/{id}/deals",
+                path_params={"id": item_id},
+                params={
+                    "status": slug,
+                    "limit": pagination["first"],
+                    "cursor": pagination.get("after"),
+                },
+                auth=True,
+            )
+            if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+                raise PlayerokError("Неожиданный ответ списка продаж")
+            next_cursor = payload.get("nextCursor")
+            return Page(
+                items=[ItemSale.from_dict(s) for s in payload["items"] if isinstance(s, dict)],
+                end_cursor=next_cursor,
+                has_next_page=bool(next_cursor),
+            )
+
+        return await collect(fetch, limit, after=cursor, page_size=_SALES_PAGE_SIZE)
 
     async def discontinue(self, item_id: str) -> None:
         """Снять товар с продажи через клиентский REST."""
@@ -568,14 +607,17 @@ async def reveal_events(
     graphql: GraphQLTransport, variables: Mapping[str, Any], first: int, after: str | None
 ) -> Page[ItemDataRevealInfo]:
     """Журнал показов скрытых данных: одна запись — один просмотр."""
-    if first < 1:
-        raise ValueError("first должен быть положительным")
-    body = dict(variables)
-    body["pagination"] = drop_none({"first": first, "after": after})
-    data = await graphql.execute(
-        _REVEAL_EVENTS, body, operation_name="ItemDataRevealEvents", auth=True
-    )
-    return Page.from_connection(_object(data, "itemDataRevealEvents"), _RevealEvent)
+
+    async def fetch(pagination: dict[str, Any]) -> Page[ItemDataRevealInfo]:
+        data = await graphql.execute(
+            _REVEAL_EVENTS,
+            {**variables, "pagination": pagination},
+            operation_name="ItemDataRevealEvents",
+            auth=True,
+        )
+        return Page.from_connection(_object(data, "itemDataRevealEvents"), _RevealEvent)
+
+    return await collect(fetch, first, after=after)
 
 
 class _RevealEvent:

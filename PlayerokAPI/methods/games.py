@@ -19,6 +19,7 @@ from ..types import (
     Page,
 )
 from . import fields
+from .paging import collect
 
 __all__ = ["GamesMethods"]
 
@@ -26,11 +27,14 @@ _GAME_FIELDS = """
     id slug name type description tags isNew createdAt
     logo { id url } banner { id url }
 """
-_CATEGORY_FIELDS = "id slug name gameId categoryId obtaining feeMultiplier"
-_CATEGORY_DETAIL_FIELDS = """
+_CATEGORY_FIELDS = """
     id slug name gameId categoryId obtaining feeMultiplier
+    quantity { enabled applying step stockMode unitName }
+"""
+_CATEGORY_DETAIL_FIELDS = f"""
+    {_CATEGORY_FIELDS}
     instructionForBuyer instructionForSeller autoConfirmPeriod
-    options { id group label type field value multiple }
+    options {{ id group label type field value multiple }}
 """
 
 _LIST_GAMES = f"""
@@ -129,17 +133,17 @@ class GamesMethods:
         after: str | None = None,
     ) -> Page[Game]:
         """Найти игры по имени и типу с курсорной пагинацией."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._graphql.execute(
-            _LIST_GAMES,
-            {
-                "pagination": {"first": first, "after": after},
-                "filter": drop_none({"name": name, "type": str(type) if type else None}),
-            },
-            operation_name="Games",
-        )
-        return Page.from_connection(_object(data, "games"), Game)
+        filters = drop_none({"name": name, "type": str(type) if type else None})
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Game]:
+            data = await self._graphql.execute(
+                _LIST_GAMES,
+                {"pagination": pagination, "filter": filters},
+                operation_name="Games",
+            )
+            return Page.from_connection(_object(data, "games"), Game)
+
+        return await collect(fetch, first, after=after)
 
     async def get(self, *, game_id: str | None = None, slug: str | None = None) -> Game:
         """Получить игру и список её категорий по id или slug."""
@@ -180,38 +184,20 @@ class GamesMethods:
         `ITEM_DATA` заполняет продавец при создании товара, `OBTAINING_DATA` —
         покупатель при оплате. Без `type` возвращаются оба вида.
         """
-        data = await self._graphql.execute(
-            _DATA_FIELDS,
-            {
-                "filter": drop_none(
-                    {
-                        "gameCategoryId": category_id,
-                        "obtainingTypeId": obtaining_type_id,
-                        "type": str(type) if type else None,
-                    }
-                ),
-                "pagination": {"first": 100},
-            },
-            operation_name="GameCategoryDataFields",
-            auth=True,
+        filters = self._scope(category_id, obtaining_type_id, type)
+        return await self._all(
+            _DATA_FIELDS, "GameCategoryDataFields", "gameCategoryDataFields", filters, ItemDataField
         )
-        page: Page[ItemDataField] = Page.from_connection(
-            _object(data, "gameCategoryDataFields"), ItemDataField
-        )
-        return page.items
 
     async def obtaining_types(self, category_id: str) -> list[ObtainingType]:
         """Способы получения товара внутри категории — у каждого своя комиссия."""
-        data = await self._graphql.execute(
+        return await self._all(
             _OBTAINING_TYPES,
-            {"filter": {"gameCategoryId": category_id}, "pagination": {"first": 100}},
-            operation_name="GameCategoryObtainingTypes",
-            auth=True,
+            "GameCategoryObtainingTypes",
+            "gameCategoryObtainingTypes",
+            {"gameCategoryId": category_id},
+            ObtainingType,
         )
-        page: Page[ObtainingType] = Page.from_connection(
-            _object(data, "gameCategoryObtainingTypes"), ObtainingType
-        )
-        return page.items
 
     async def instructions(
         self,
@@ -221,25 +207,14 @@ class GamesMethods:
         type: GameCategoryInstructionType | str | None = None,
     ) -> list[CategoryInstruction]:
         """Инструкции категории для покупателя и продавца."""
-        data = await self._graphql.execute(
+        filters = self._scope(category_id, obtaining_type_id, type)
+        return await self._all(
             _INSTRUCTIONS,
-            {
-                "filter": drop_none(
-                    {
-                        "gameCategoryId": category_id,
-                        "obtainingTypeId": obtaining_type_id,
-                        "type": str(type) if type else None,
-                    }
-                ),
-                "pagination": {"first": 100},
-            },
-            operation_name="GameCategoryInstructions",
-            auth=True,
+            "GameCategoryInstructions",
+            "gameCategoryInstructions",
+            filters,
+            CategoryInstruction,
         )
-        page: Page[CategoryInstruction] = Page.from_connection(
-            _object(data, "gameCategoryInstructions"), CategoryInstruction
-        )
-        return page.items
 
     async def agreements(
         self,
@@ -251,26 +226,21 @@ class GamesMethods:
         """Условия, которые пользователь должен принять перед сделкой в категории."""
         if not category_id and not obtaining_type_id:
             raise ValueError("Укажите category_id или obtaining_type_id")
-        data = await self._graphql.execute(
-            _AGREEMENTS,
+        filters = drop_none(
             {
-                "filter": drop_none(
-                    {
-                        "gameCategoryId": category_id,
-                        "gameCategoryObtainingTypeId": obtaining_type_id,
-                        "userId": await self._user_id(user_id),
-                    }
-                ),
-                "pagination": {"first": 100},
-            },
-            operation_name="GameCategoryAgreements",
-            auth=True,
+                "gameCategoryId": category_id,
+                "gameCategoryObtainingTypeId": obtaining_type_id,
+                "userId": await self._user_id(user_id),
+            }
         )
-        connection = data.get("gameCategoryAgreements")
-        if not isinstance(connection, dict):
-            return []
-        page: Page[CategoryAgreement] = Page.from_connection(connection, CategoryAgreement)
-        return page.items
+        return await self._all(
+            _AGREEMENTS,
+            "GameCategoryAgreements",
+            "gameCategoryAgreements",
+            filters,
+            CategoryAgreement,
+            nullable=True,
+        )
 
     async def accept_agreement(
         self, agreement_id: str, *, user_id: str | None = None
@@ -284,6 +254,42 @@ class GamesMethods:
         )
         accepted = data.get("acceptGameCategoryAgreement")
         return CategoryAgreement.from_dict(accepted) if isinstance(accepted, dict) else None
+
+    @staticmethod
+    def _scope(category_id: str, obtaining_type_id: str | None, type: Any) -> dict[str, Any]:
+        # Пропущенный obtainingTypeId сервер считает ошибкой: нужен явный null.
+        filters: dict[str, Any] = {
+            "gameCategoryId": category_id,
+            "obtainingTypeId": obtaining_type_id,
+        }
+        if type:
+            filters["type"] = str(type)
+        return filters
+
+    async def _all(
+        self,
+        document: str,
+        operation: str,
+        root: str,
+        filters: dict[str, Any],
+        node_type: Any,
+        *,
+        nullable: bool = False,
+    ) -> list[Any]:
+        """Прочитать справочник категории целиком."""
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Any]:
+            data = await self._graphql.execute(
+                document,
+                {"filter": filters, "pagination": pagination},
+                operation_name=operation,
+                auth=True,
+            )
+            if nullable and data.get(root) is None:
+                return Page()
+            return Page.from_connection(_object(data, root), node_type)
+
+        return (await collect(fetch, None)).items
 
     async def _user_id(self, explicit: str | None) -> str:
         if explicit:

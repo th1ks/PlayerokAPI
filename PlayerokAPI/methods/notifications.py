@@ -30,7 +30,6 @@ mutation DisableNotificationProvider($input: DisableNotificationProviderInput!) 
     disableNotificationProvider(input: $input) {{ {_CHANNEL} }}
 }}
 """
-_BOT_LINK = "query GetTelegramBotLink { getTelegramBotLink { subscribeURL } }"
 _GENERATE_BOT_LINK = """
 mutation GenerateTelegramBotLink { generateTelegramBotLink { subscribeURL } }
 """
@@ -100,15 +99,8 @@ class NotificationsMethods:
         )
         return NotificationChannel.from_dict(_object(data, "disableNotificationProvider"))
 
-    async def telegram_bot_link(self) -> str:
-        """Ссылка на Telegram-бота для уведомлений."""
-        data = await self._graphql.execute(
-            _BOT_LINK, operation_name="GetTelegramBotLink", auth=True
-        )
-        return _subscribe_url(data, "getTelegramBotLink")
-
     async def generate_telegram_bot_link(self) -> str:
-        """Выпустить новую ссылку: старая после этого перестаёт работать."""
+        """Выпустить ссылку на Telegram-бота. Прежняя после этого перестаёт работать."""
         data = await self._graphql.execute(
             _GENERATE_BOT_LINK, operation_name="GenerateTelegramBotLink", auth=True
         )

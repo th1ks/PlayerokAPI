@@ -11,6 +11,7 @@ from ..exceptions import PlayerokError
 from ..transport import GraphQLTransport, Upload
 from ..types import Chat, ChatMessage, File, Page
 from . import fields
+from .paging import collect
 
 __all__ = ["ChatsMethods"]
 
@@ -56,7 +57,7 @@ mutation UploadChatImage($input: UploadTemporaryAttachmentInput!, $file: Upload!
     }
 }
 """
-_SYSTEM_CHAT = f"query SystemChat {{ systemChat {{ {_CHAT_FIELDS} }} }}"
+_SYSTEM_CHAT_ID = "query viewer { viewer { systemChatId } }"
 _COUNT = "query CountChats($filter: ChatFilter) { countChats(filter: $filter) }"
 _TOGGLE_BOOKMARK = f"""
 mutation ToggleChatBookmark($chatId: UUID!) {{
@@ -77,18 +78,18 @@ class ChatsMethods:
         after: str | None = None,
     ) -> Page[Chat]:
         """Список чатов с фильтром `ChatFilter` и курсорной пагинацией."""
-        if first < 1:
-            raise ValueError("first должен быть положительным")
-        data = await self._graphql.execute(
-            _SEARCH,
-            {
-                "pagination": drop_none({"first": first, "after": after}),
-                "filter": dict(filter or {}),
-            },
-            operation_name="Chats",
-            auth=True,
-        )
-        return Page.from_connection(_object(data, "chats"), Chat)
+        filters = dict(filter or {})
+
+        async def fetch(pagination: dict[str, Any]) -> Page[Chat]:
+            data = await self._graphql.execute(
+                _SEARCH,
+                {"pagination": pagination, "filter": filters},
+                operation_name="Chats",
+                auth=True,
+            )
+            return Page.from_connection(_object(data, "chats"), Chat)
+
+        return await collect(fetch, first, after=after)
 
     async def get(self, chat_id: str) -> Chat:
         """Получить чат по идентификатору."""
@@ -97,9 +98,10 @@ class ChatsMethods:
 
     async def system_chat(self) -> Chat | None:
         """Чат с уведомлениями площадки, если он уже заведён."""
-        data = await self._graphql.execute(_SYSTEM_CHAT, operation_name="SystemChat", auth=True)
-        chat = data.get("systemChat")
-        return Chat.from_dict(chat) if isinstance(chat, dict) else None
+        # Прямой запрос systemChat площадка закрыла: идентификатор берём из профиля.
+        data = await self._graphql.execute(_SYSTEM_CHAT_ID, operation_name="viewer", auth=True)
+        chat_id = (data.get("viewer") or {}).get("systemChatId")
+        return await self.get(chat_id) if chat_id else None
 
     async def count(self, filter: Mapping[str, Any] | None = None) -> int:
         """Сколько чатов подходит под `ChatFilter` — например, непрочитанных."""
@@ -125,24 +127,21 @@ class ChatsMethods:
         filter: Mapping[str, Any] | None = None,
     ) -> Page[ChatMessage]:
         """Сообщения чата: `after` для следующей, `before` для предыдущей страницы."""
-        if limit < 1:
-            raise ValueError("limit должен быть положительным")
         if after is not None and before is not None:
             raise ValueError("Укажите только один из after или before")
-        pagination = (
-            {"last": limit, "before": before}
-            if before is not None
-            else drop_none({"first": limit, "after": after})
-        )
         filters = dict(filter or {})
         filters["chatId"] = chat_id
-        data = await self._graphql.execute(
-            _MESSAGES,
-            {"pagination": pagination, "filter": filters},
-            operation_name="ChatMessages",
-            auth=True,
-        )
-        page: Page[ChatMessage] = Page.from_connection(_object(data, "chatMessages"), ChatMessage)
+
+        async def fetch(pagination: dict[str, Any]) -> Page[ChatMessage]:
+            data = await self._graphql.execute(
+                _MESSAGES,
+                {"pagination": pagination, "filter": filters},
+                operation_name="ChatMessages",
+                auth=True,
+            )
+            return Page.from_connection(_object(data, "chatMessages"), ChatMessage)
+
+        page = await collect(fetch, limit, after=after, before=before)
         for message in page.items:
             message.chat_id = chat_id
         return page
