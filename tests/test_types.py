@@ -101,9 +101,20 @@ def test_chat_message_inherits_chat_id() -> None:
     assert companion is not None and companion.id == "u2"
 
 
-def test_message_chat_id_from_deal() -> None:
+def test_message_chat_is_not_guessed_from_deal() -> None:
+    # В поддержке и уведомлениях сделка ссылается на чат с продавцом, а не на этот.
     message = ChatMessage.from_dict({"id": "m2", "deal": {"id": "d1", "chat": {"id": "ch9"}}})
-    assert message.chat_id == "ch9"
+    assert message.chat_id is None
+
+
+def test_deal_notice_is_system_even_with_author() -> None:
+    notice = {"id": "m1", "text": "{{ITEM_SENT}}", "user": {"id": "u2"}}
+    message = ChatMessage.from_dict(notice | {"deal": {"id": "d1"}})
+    assert message.is_system and message.system_code == "ITEM_SENT"
+    # То же, набранное руками: сделки у сообщения нет.
+    assert not ChatMessage.from_dict(notice).is_system
+    plain = notice | {"deal": {"id": "d1"}, "text": "код {{ITEM_SENT}}"}
+    assert not ChatMessage.from_dict(plain).is_system
 
 
 def test_system_message() -> None:

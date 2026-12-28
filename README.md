@@ -57,9 +57,9 @@ async def main() -> None:
         me = await acc.get_me()
         print("Вошли как", me.username)
 
-        chats = await acc.chats.search(filter={"unread": True}, first=10)
+        chats = await acc.chats.search(first=10)
         for chat in chats:
-            print(chat.id, chat.last_message.text if chat.last_message else "")
+            print(chat.unread_messages_counter, chat.last_message.text if chat.last_message else "")
 
 
 asyncio.run(main())
