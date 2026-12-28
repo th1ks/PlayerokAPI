@@ -28,7 +28,7 @@ BFF = BASE_URLS[Service.BFF]
 
 @pytest.fixture
 async def http() -> HttpTransport:
-    transport = HttpTransport(token="tok", retries=1)
+    transport = HttpTransport(api_key="tok", retries=1)
     yield transport
     await transport.aclose()
 
@@ -63,7 +63,7 @@ async def test_api_key_does_not_leave_the_public_api(keyed: HttpTransport) -> No
 
     await rest.get(Service.CHAT, "/chats")
     assert "authorization" not in route.calls.last.request.headers
-    with pytest.raises(AuthRequiredError):
+    with pytest.raises(AuthRequiredError, match="chat его не принимает"):
         await rest.get(Service.CHAT, "/chats", auth=True)
 
 
@@ -84,20 +84,8 @@ async def test_websocket_init_carries_api_key(keyed: HttpTransport) -> None:
         assert ws.url == "wss://public-api.playerok.com/v2/graphql"
         params = ws._init_params()
         assert params["Authorization"] == "Bearer key-1"
-        assert "token" not in params  # старый вход сюда больше не подмешивается
     finally:
         await ws.close()
-
-
-@respx.mock
-async def test_legacy_token_still_goes_as_cookie(http: HttpTransport) -> None:
-    route = respx.get(f"{PUBLIC}/user-geo").mock(
-        return_value=httpx.Response(200, json={"country": "NL"})
-    )
-    rest = RestTransport(http)
-
-    assert await rest.get(Service.PUBLIC, "/user-geo") == {"country": "NL"}
-    assert "token=tok" in route.calls.last.request.headers["cookie"]
 
 
 @respx.mock
@@ -249,7 +237,7 @@ async def test_supplied_client_keeps_service_headers() -> None:
 
 
 async def test_auth_required_without_token() -> None:
-    transport = HttpTransport(token=None)
+    transport = HttpTransport()
     rest = RestTransport(transport)
     try:
         with pytest.raises(AuthRequiredError):

@@ -197,9 +197,7 @@ async def test_create_upload_and_discontinue_use_correct_transports(acc: Account
     assert b'"gameCategoryId": "c1"' in body
     assert b'"variables.attachments.0"' in body
     assert b"image-bytes" in body
-    cookies = set(discontinue.calls.last.request.headers["cookie"].split("; "))
-    assert {"token=tok", "access=mock-access"} <= cookies
-    assert "refresh=mock-refresh" not in cookies
+    assert discontinue.calls.last.request.headers["authorization"] == "Bearer key-1"
 
 
 @respx.mock

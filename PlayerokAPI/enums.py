@@ -41,6 +41,8 @@ __all__ = [
     "PaymentGateway",
     "PurchaseStatus",
     "PurchaseType",
+    "QuantityStep",
+    "QuantityStockMode",
     "SortDirection",
     "SteamDepositStatus",
     "TestimonialStatus",
@@ -108,6 +110,26 @@ class ItemStockType(OpenEnum):
     MULTIPLE = "MULTIPLE"
 
 
+class QuantityStep(OpenEnum):
+    """За сколько единиц назначается цена количественного товара."""
+
+    ONE = "ONE"
+    THOUSAND = "THOUSAND"
+    MILLION = "MILLION"
+
+    @property
+    def size(self) -> int | None:
+        """Шаг числом; None, если значение библиотеке незнакомо."""
+        return {"ONE": 1, "THOUSAND": 1_000, "MILLION": 1_000_000}.get(self.value)
+
+
+class QuantityStockMode(OpenEnum):
+    """Кто решает, ограничен ли остаток в категории."""
+
+    SELLER_CHOICE = "SELLER_CHOICE"
+    UNLIMITED = "UNLIMITED"
+
+
 class ItemBoosterType(OpenEnum):
     NONE = "NONE"
     PERIOD = "PERIOD"
@@ -118,7 +140,6 @@ class ItemBoosterType(OpenEnum):
 class FeeMultiplier(OpenEnum):
     """Тариф комиссии продавца."""
 
-    FIVE_PERCENT = "FIVE_PERCENT"
     TEN_PERCENT = "TEN_PERCENT"
     TWENTY_PERCENT = "TWENTY_PERCENT"
 
@@ -304,11 +325,14 @@ class PaymentGateway(OpenEnum):
     MIVION = "MIVION"
     ONE_PAYMENT = "ONE_PAYMENT"
     OVERPAY = "OVERPAY"
+    PAY4GAMING = "PAY4GAMING"
     PAYIN_PAYOUT = "PAYIN_PAYOUT"
+    PAYKILLA = "PAYKILLA"
     PAYMART = "PAYMART"
     PAYMENTLNK = "PAYMENTLNK"
     Q_PAYMENTS = "Q_PAYMENTS"
     RURUPAY = "RURUPAY"
+    TRYBIT = "TRYBIT"
 
 
 class BankCardType(OpenEnum):

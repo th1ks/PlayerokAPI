@@ -9,19 +9,11 @@ from typing import Any
 
 import httpx
 
-from ..common.endpoints import (
-    ACCESS_COOKIE,
-    COOKIE_DOMAIN,
-    DEFAULT_USER_AGENT,
-    REFRESH_COOKIE,
-    TOKEN_COOKIE,
-    WEB_ORIGIN,
-)
+from ..common.endpoints import DEFAULT_USER_AGENT, WEB_ORIGIN
 from ..common.utils import RateLimiter, backoff_delays
 from ..exceptions import (
     NetworkError,
     RequestTimeoutError,
-    TokenError,
     error_for_status,
 )
 
@@ -37,13 +29,11 @@ class HttpTransport:
     """Тонкая обёртка над httpx: ключ, ретраи, лимит частоты.
 
     Публичный API авторизуется API-ключом: он уходит в заголовке
-    ``Authorization: Bearer <ключ>``. Cookie прежнего входа хранит httpx;
-    они остаются доступны как ``token`` ради совместимости.
+    ``Authorization: Bearer <ключ>``.
     """
 
     def __init__(
         self,
-        token: str | None = None,
         *,
         api_key: str | None = None,
         user_agent: str = DEFAULT_USER_AGENT,
@@ -81,16 +71,12 @@ class HttpTransport:
                 if name not in client.headers:
                     client.headers[name] = value
         self._api_key: str | None = api_key or None
-        self._token: str | None = None
-        self._access: str | None = None
-        if token:
-            self.token = token
 
-    # --- ключ и токен ------------------------------------------------------
+    # --- ключ --------------------------------------------------------------
 
     @property
     def api_key(self) -> str | None:
-        """API-ключ аккаунта: основной способ авторизации."""
+        """API-ключ аккаунта."""
         return self._api_key
 
     @api_key.setter
@@ -98,54 +84,9 @@ class HttpTransport:
         self._api_key = value or None
 
     @property
-    def bearer(self) -> str | None:
-        """Чем авторизоваться на публичном API: ключ, иначе cookie прежнего входа."""
-        return self._api_key or self.token
-
-    @property
     def authorized(self) -> bool:
-        """Есть ли вообще чем авторизоваться."""
-        return bool(self.bearer)
-
-    @property
-    def token(self) -> str | None:
-        return self._token or self._access
-
-    @token.setter
-    def token(self, value: str | None) -> None:
-        if value and value == self.token:
-            return
-        self._clear_auth_cookies()
-        self._access = None
-        self._token = value or None
-        if self._token:
-            self._client.cookies.set(TOKEN_COOKIE, self._token, domain=COOKIE_DOMAIN)
-
-    def _clear_auth_cookies(self, *, keep: httpx.Cookies | None = None) -> None:
-        # При смене аккаунта оставляем только cookie нового входа с их исходной областью.
-        retained = {(c.domain, c.path, c.name) for c in keep.jar} if keep is not None else set()
-        jar = self._client.cookies.jar
-        for cookie in list(jar):
-            if cookie.name not in (TOKEN_COOKIE, ACCESS_COOKIE, REFRESH_COOKIE):
-                continue
-            domain = cookie.domain.lstrip(".")
-            key = (cookie.domain, cookie.path, cookie.name)
-            if (domain == "playerok.com" or domain.endswith(COOKIE_DOMAIN)) and key not in retained:
-                jar.clear(*key)
-
-    def _accept_session(self, cookies: httpx.Cookies, *, refresh: bool) -> None:
-        """Сохранить сессию, различая отдельный token и временный access."""
-        token = cookies.get(TOKEN_COOKIE)
-        access = cookies.get(ACCESS_COOKIE)
-        if not token and not access:
-            raise TokenError("В ответе сервиса авторизации нет cookie сессии")
-        if refresh:
-            token = token or self._token
-            access = access or self._access
-        else:
-            self._clear_auth_cookies(keep=cookies)
-        self._token = token
-        self._access = access
+        """Задан ли API-ключ."""
+        return bool(self._api_key)
 
     @property
     def client(self) -> httpx.AsyncClient:

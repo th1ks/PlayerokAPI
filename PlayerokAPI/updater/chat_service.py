@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import TYPE_CHECKING, Any
 
-from ..common.endpoints import CHAT_WS_URL
+from ..common.endpoints import CHAT_WS_URL, Service
 from ..common.utils import parse_datetime
 from ..exceptions import AuthRequiredError, PlayerokError
 from ..transport.centrifugo import CentrifugoTransport, Publication, Resubscribed
@@ -223,8 +223,8 @@ class ChatServiceListener:
         if self._running:
             raise PlayerokError("Слушатель уже запущен")
         # Сервис чатов живёт на другом хосте и API-ключ пока не принимает.
-        if not self._account.token:
-            raise AuthRequiredError("события сервиса чатов")
+        if not self._account.rest.credential(Service.CHAT):
+            raise AuthRequiredError("события сервиса чатов: chat его не принимает")
 
         channel = user_channel(await self._account.user_id())
         transport = self._transport or CentrifugoTransport(

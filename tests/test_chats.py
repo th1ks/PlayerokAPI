@@ -65,7 +65,7 @@ async def test_chat_list_detail_and_message_pagination(acc: Account) -> None:
     assert page.items[0].last_message.chat_id == "ch1"
     chat = await acc.chats.get("ch1")
     assert chat.id == "ch1"
-    messages = await acc.chats.messages("ch1", limit=2, before="before-cursor")
+    messages = await acc.chats.messages("ch1", limit=1, before="before-cursor")
     assert messages.items[0].chat_id == "ch1"
     assert messages.items[0].author_id == "u2"
     assert messages.has_previous_page
@@ -77,10 +77,10 @@ async def test_chat_list_detail_and_message_pagination(acc: Account) -> None:
     }
     history = json.loads(route.calls[2].request.content)
     assert history["variables"] == {
-        "pagination": {"last": 2, "before": "before-cursor"},
+        "pagination": {"last": 1, "before": "before-cursor"},
         "filter": {"chatId": "ch1"},
     }
-    assert "token=tok" in route.calls[0].request.headers["cookie"]
+    assert route.calls[0].request.headers["authorization"] == "Bearer key-1"
 
 
 @respx.mock
@@ -190,8 +190,9 @@ async def test_toggle_bookmark_and_system_chat(acc: Account) -> None:
         httpx.Response(
             200, json={"data": {"toggleChatBookmark": {"id": "ch1", "bookmarked": True}}}
         ),
-        httpx.Response(200, json={"data": {"systemChat": {"id": "sys", "type": "NOTIFICATIONS"}}}),
-        httpx.Response(200, json={"data": {"systemChat": None}}),
+        httpx.Response(200, json={"data": {"viewer": {"systemChatId": "sys"}}}),
+        httpx.Response(200, json={"data": {"chat": {"id": "sys", "type": "NOTIFICATIONS"}}}),
+        httpx.Response(200, json={"data": {"viewer": {"systemChatId": None}}}),
     ]
     assert (await acc.chats.toggle_bookmark("ch1")).bookmarked is True
     system = await acc.chats.system_chat()

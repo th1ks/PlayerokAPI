@@ -79,9 +79,8 @@ class GraphQLTransport:
             "apollo-require-preflight": "true",
             "x-gql-op": operation_name or "anonymous",
         }
-        bearer = self._http.bearer
-        if bearer:
-            headers["Authorization"] = f"Bearer {bearer}"
+        if self._http.api_key:
+            headers["Authorization"] = f"Bearer {self._http.api_key}"
         if operation_name:
             headers["x-apollo-operation-name"] = operation_name
 

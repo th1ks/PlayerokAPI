@@ -22,6 +22,9 @@ sales = await acc.deals.search(
 Остальные ключи соответствуют `ItemDealFilter`. Только число —
 `await acc.deals.count(filter)`.
 
+Свой `userId` библиотека подставляет в фильтр сама: без него площадка
+отвечает `403`. То же у транзакций и пополнений Steam.
+
 ## Все покупки
 
 Раздел «Покупки» на сайте объединяет сделки по товарам, пополнения Steam
@@ -55,6 +58,7 @@ deal.is_purchase  # True, если это покупка
 deal.item.name
 deal.chat_id  # чат со второй стороной
 deal.transaction.value
+deal.quantity  # сколько единиц куплено, если товар количественный
 deal.url
 ```
 
@@ -86,6 +90,35 @@ transaction = await acc.deals.create(
     comment_from_buyer="Здравствуйте, нужен сегодня",
 )
 print(transaction.id, transaction.status)
+```
+
+### Количественный товар
+
+Валюту покупают на нужное число единиц:
+
+```python
+item = await acc.items.get(item_id=item_id)
+amount = 40_000
+
+transaction = await acc.deals.create(
+    item_id,
+    "LOCAL",
+    quantity=amount,
+    expected_amount_minor=item.quantity.total_minor(amount),
+)
+```
+
+`quantity` — в единицах, не в шагах, и кратно шагу категории.
+`expected_amount_minor` — сумма в копейках, на которую вы рассчитываете.
+Покупку на количество библиотека вживую не проверяла: формат взят из схемы
+площадки, поэтому первую сделайте на небольшую сумму.
+
+В сделке количество лежит в `deal.quantity`:
+
+```python
+deal = await acc.deals.get(deal_id)
+if deal.quantity:
+    print(deal.quantity.quantity, deal.quantity.unit_name, deal.quantity.total, "₽")
 ```
 
 ### Если включена защита средств
