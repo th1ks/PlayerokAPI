@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -215,10 +216,10 @@ async def test_category_data_fields_obtaining_types_and_instructions(acc: Accoun
 
 
 @respx.mock
-async def test_agreements_resolve_user_id(acc: Account) -> None:
-    respx.get(f"{BASE_URLS[Service.BFF]}/viewer").mock(
-        return_value=httpx.Response(200, json={"id": "me", "balance": {"value": 0}})
-    )
+async def test_agreements_resolve_user_id(
+    acc: Account, mock_viewer: Callable[..., respx.Route]
+) -> None:
+    mock_viewer(id="me")
     route = respx.post(GRAPHQL_URL)
     route.side_effect = [
         gql(

@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import warnings
 from typing import Any
 
 from ..common.endpoints import Service
 from ..common.utils import drop_none, to_int
-from ..exceptions import PlayerokError
+from ..exceptions import GraphQLError, NotFoundError, PlayerokError, ServerError, TokenError
 from ..transport import GraphQLTransport, RestTransport, Upload
 from ..types import BankCard, User, UserBalance, UserProfile
 from . import fields
@@ -15,6 +16,7 @@ from .session import AuthServiceMethods
 
 __all__ = ["ViewerMethods"]
 
+logger = logging.getLogger("PlayerokAPI.viewer")
 
 _SET_FUNDS_PROTECTION = """
 mutation SetFundsProtectionActive($input: SetFundsProtectionActiveInput!) {
@@ -25,6 +27,22 @@ _PROFILE_FIELDS = f"""
     {fields.USER} rating testimonialCounter isBlocked isVip createdAt
     supportChatId systemChatId
 """
+_BALANCE_FIELDS = "id value available frozen pendingIncome withdrawable totalWithdrawable"
+_VIEWER = f"""
+query viewer {{
+    viewer {{
+        id username email role createdAt
+        isBlocked isVerified isVip hasFrozenBalance hasConfirmedPhoneNumber
+        hasEnabledNotifications isFundsProtectionActive canPublishItems approvedSeller
+        unreadChatsCounter testimonialCounter supportChatId systemChatId
+        identities {{ id provider displayName remoteId deletedAt }}
+        balance {{ {_BALANCE_FIELDS} }}
+        profile {{ {_PROFILE_FIELDS} }}
+    }}
+}}
+"""
+_VIEWER_SHORT = "query viewer { viewer { id username } }"
+_VIEWER_BALANCE = f"query viewerBalance {{ viewer {{ balance {{ {_BALANCE_FIELDS} }} }} }}"
 # `user` отдаёт union: свой профиль приходит как User, чужой — как UserFragment.
 _GET_USER = f"""
 query User($id: UUID, $username: String) {{
@@ -56,20 +74,30 @@ class ViewerMethods:
         self._auth_service = auth_service if auth_service is not None else AuthServiceMethods(rest)
 
     async def get_me(self) -> User:
-        """Получить профиль и доступный баланс."""
-        payload = await self._rest.get(Service.BFF, "/viewer", auth=True)
-        if not isinstance(payload, dict):
-            raise PlayerokError("Неожиданный ответ /viewer")
-        user = User.from_dict(payload)
-        if user.balance is None:
-            user.balance = await self.get_balance()
-        return user
+        """Получить профиль и доступный баланс.
+
+        Если площадка не смогла собрать полный профиль, вернутся только
+        ``id`` и ``username``, а ``balance`` останется ``None``.
+        """
+        try:
+            payload = await self._viewer(_VIEWER, "viewer")
+        except (GraphQLError, NotFoundError, ServerError) as exc:
+            # Одно недоступное поле не должно ломать вход целиком.
+            logger.warning("Полный профиль недоступен, запрашиваю краткий: %s", exc)
+            payload = await self._viewer(_VIEWER_SHORT, "viewer")
+        return User.from_dict(payload)
 
     async def get_balance(self) -> UserBalance:
-        payload = await self._rest.get(Service.BFF, "/viewer/balance", auth=True)
-        if not isinstance(payload, dict):
-            raise PlayerokError("Неожиданный ответ /viewer/balance")
-        return UserBalance.from_dict(payload)
+        payload = await self._viewer(_VIEWER_BALANCE, "viewerBalance")
+        return UserBalance.from_dict(_dict(payload.get("balance"), "balance"))
+
+    async def _viewer(self, query: str, operation: str) -> dict[str, Any]:
+        data = await self._graphql.execute(query, operation_name=operation, auth=True)
+        viewer = data.get("viewer")
+        if viewer is None:
+            # Непринятый ключ приходит не ошибкой, а пустым viewer.
+            raise TokenError("Площадка не приняла ключ: профиль пуст")
+        return _dict(viewer, "viewer")
 
     async def get_user(
         self, *, user_id: str | None = None, username: str | None = None
